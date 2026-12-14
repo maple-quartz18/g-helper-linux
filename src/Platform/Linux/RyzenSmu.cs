@@ -355,13 +355,39 @@ public sealed class RyzenSmu
         return SetCoAll(0);
     }
 
-    public bool IsIGpuSupported => false;
+    // The 0x1f/0x20 path is experimental; a readback is not a voltage measurement.
+    // Capability here only determines UI visibility, not firmware acceptance.
+    public bool IsIGpuSupported => IsAvailable && _codename == CODENAME_STRIX_HALO;
+    public static int MinIGPUUV => -30;
+    public static int MaxIGPUUV => 0;
+    public string LastIGpuMessage { get; private set; } = "";
+    public int LastIGpuExitCode { get; private set; } = -1;
 
+    // Only an explicit user button invokes the dedicated atomic helper.
     public bool SetIGpuCoAll(int offset)
     {
-        if (!IsIGpuSupported)
+        if (!IsIGpuSupported || offset < MinIGPUUV || offset > MaxIGPUUV)
+        {
+            LastIGpuMessage = "unsupported device or value";
+            LastIGpuExitCode = 64;
             return false;
-        return false;
+        }
+        string? driver = SysfsHelper.ReadAttribute(DriverPath + "/drv_version");
+        if (driver != "0.1.7-gfxco2")
+        {
+            LastIGpuMessage = "status-safe iGPU CO driver unavailable";
+            LastIGpuExitCode = 69;
+            return false;
+        }
+        var (stdout, stderr, code) = RyzenPower.WithSmuLock(() => SysfsHelper.RunSudoOrPkexecRaw(
+            "/usr/local/lib/ghelper/gfx-margin",
+            new[] { "apply", offset.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+            sudoTimeoutMs: 5000, allowPkexec: false));
+        LastIGpuExitCode = code;
+        LastIGpuMessage = (code == 0 ? stdout : stderr).Trim();
+        if (LastIGpuMessage.Length == 0) LastIGpuMessage = $"helper exit {code}";
+        Helpers.Logger.WriteLine($"Experimental iGPU CO {offset}: {LastIGpuMessage}");
+        return code == 0;
     }
 
     /// <summary>

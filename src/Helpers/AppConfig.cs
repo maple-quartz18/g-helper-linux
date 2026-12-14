@@ -105,7 +105,7 @@ public static class AppConfig
             var attr = typeof(AppConfig).Assembly
                 .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>();
             // Strip commit hash if present (e.g., "1.0.7+abc123" → "1.0.7")
-            var version = attr?.InformationalVersion?.Split('+')[0] ?? "1.0.0";
+            var version = attr?.InformationalVersion?.Split('+')[0] ?? "1.0.103";
             return version;
         }
     }

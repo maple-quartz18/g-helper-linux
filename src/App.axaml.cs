@@ -203,6 +203,10 @@ public class App : Application
                     Avalonia.Threading.Dispatcher.UIThread.Post(ToggleOskWindow);
                 else if (cmd == "show")
                     Avalonia.Threading.Dispatcher.UIThread.Post(ShowMainWindow);
+                else if (cmd.StartsWith("mode:") && int.TryParse(cmd[5..], out int requestedMode)
+                         && requestedMode >= 0 && requestedMode < 20 && Modes.Exists(requestedMode))
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        Mode?.SetPerformanceMode(requestedMode, notify: true));
             });
             if (oskStart)
                 Avalonia.Threading.Dispatcher.UIThread.Post(ToggleOskWindow);

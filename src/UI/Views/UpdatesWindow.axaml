@@ -46,7 +46,7 @@
             <Border Background="#262626" CornerRadius="6" Padding="10,6">
                 <Grid ColumnDefinitions="*,Auto,Auto">
                     <TextBlock x:Name="labelAppVersion" Grid.Column="0"
-                               Text="G-Helper Linux v1.0.0"
+                               Text="G-Helper Linux v1.0.103"
                                Foreground="#F0F0F0" FontSize="12"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <Button x:Name="buttonReport" Grid.Column="1"

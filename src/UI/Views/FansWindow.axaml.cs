@@ -1823,6 +1823,7 @@ public partial class FansWindow : Window
                 sliderCpuUV.Value = -mv;
                 labelCpuUV.Text = $"{mv} mV";
                 rowIgpuUV.IsVisible = false;
+                panelIgpuApply.IsVisible = false;
             }
             else
             {
@@ -1835,12 +1836,16 @@ public partial class FansWindow : Window
                 labelCpuUV.Text = cpuUV.ToString();
 
                 rowIgpuUV.IsVisible = App.Smu?.IsIGpuSupported == true;
+                panelIgpuApply.IsVisible = rowIgpuUV.IsVisible;
                 if (App.Smu?.IsIGpuSupported == true)
                 {
+                    sliderIgpuUV.Minimum = 0;
+                    sliderIgpuUV.Maximum = -Platform.Linux.RyzenSmu.MinIGPUUV;
                     int igpuUV = Helpers.AppConfig.GetMode("igpu_uv", 0);
-                    igpuUV = Math.Clamp(igpuUV, Platform.Linux.RyzenSmu.MinCPUUV, Platform.Linux.RyzenSmu.MaxCPUUV);
+                    igpuUV = Math.Clamp(igpuUV, Platform.Linux.RyzenSmu.MinIGPUUV, Platform.Linux.RyzenSmu.MaxIGPUUV);
                     sliderIgpuUV.Value = -igpuUV;
                     labelIgpuUV.Text = igpuUV.ToString();
+                    labelIgpuUVStatus.Text = Labels.Get("undervolt_igpu_draft");
                 }
             }
             checkApplyUV.IsChecked = Helpers.AppConfig.IsMode("auto_uv");
@@ -2241,14 +2246,50 @@ public partial class FansWindow : Window
         });
     }
 
+    private async void ButtonApplyIgpuUV_Click(object? sender, RoutedEventArgs e)
+    {
+        var smu = App.Smu;
+        if (smu == null || !smu.IsIGpuSupported) return;
+        int value = Math.Clamp(-(int)sliderIgpuUV.Value,
+            Platform.Linux.RyzenSmu.MinIGPUUV, Platform.Linux.RyzenSmu.MaxIGPUUV);
+        buttonApplyIgpuUV.IsEnabled = false;
+        labelIgpuUVStatus.Text = Labels.Get("undervolt_igpu_sending");
+        try
+        {
+            bool accepted = await Task.Run(() => smu.SetIGpuCoAll(value));
+            string key = accepted ? "undervolt_igpu_accepted" : smu.LastIGpuExitCode switch
+            {
+                69 => "undervolt_igpu_pre_read_failed",
+                70 => "undervolt_igpu_write_failed",
+                71 => "undervolt_igpu_post_read_failed",
+                72 => "undervolt_igpu_mismatch",
+                _ => "undervolt_igpu_failed"
+            };
+            labelIgpuUVStatus.Text = Labels.Get(key) + " " + smu.LastIGpuMessage;
+        }
+        catch (Exception ex)
+        {
+            labelIgpuUVStatus.Text = Labels.Get("undervolt_igpu_failed") + " " + ex.Message;
+        }
+        finally
+        {
+            buttonApplyIgpuUV.IsEnabled = true;
+            int selected = Math.Clamp(-(int)sliderIgpuUV.Value,
+                Platform.Linux.RyzenSmu.MinIGPUUV, Platform.Linux.RyzenSmu.MaxIGPUUV);
+            if (selected != value)
+                labelIgpuUVStatus.Text += " " + Labels.Get("undervolt_igpu_draft");
+        }
+    }
+
     private void SliderIgpuUV_ValueChanged(object? sender,
         Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
     {
         if (_updatingUV)
             return;
-        int intensity = Math.Clamp((int)e.NewValue, 0, -Platform.Linux.RyzenSmu.MinCPUUV);
+        int intensity = Math.Clamp((int)e.NewValue, 0, -Platform.Linux.RyzenSmu.MinIGPUUV);
         int igpuUV = -intensity;
         labelIgpuUV.Text = igpuUV.ToString();
+        labelIgpuUVStatus.Text = Labels.Get("undervolt_igpu_draft");
         Helpers.AppConfig.SetMode("igpu_uv", igpuUV);
     }
 
