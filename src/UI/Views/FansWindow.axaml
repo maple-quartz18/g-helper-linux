@@ -104,6 +104,46 @@
                                 <TextBlock x:Name="labelZ13Power" IsVisible="False" TextWrapping="Wrap" Margin="0,8,0,0" />
                                 <Button x:Name="buttonZ13Power" Classes="ghelper" IsVisible="False"
                                         Content="{i18n:Label apply}" Click="ApplyZ13Power_Click" />
+                                <StackPanel x:Name="z13Results" IsVisible="False" Margin="0,12,0,0" Spacing="6">
+                                    <TextBlock Classes="header" Text="{i18n:Label z13_last}" />
+                                    <Grid ColumnDefinitions="110,*,*,*" RowDefinitions="25,30,30,30,30,30">
+                                        <TextBlock Grid.Row="0"  Classes="label-dim" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="1" Text="SPL" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="2" Text="SPPT" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="3" Text="FPPT" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="1" Text="{i18n:Label z13_request}" Classes="label-dim" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="z13Cell11" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="2" x:Name="z13Cell12" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="3" x:Name="z13Cell13" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="2" Text="{i18n:Label z13_response}" Classes="label-dim" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="z13Cell21" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="2" x:Name="z13Cell22" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="3" x:Name="z13Cell23" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="3" Text="{i18n:Label z13_first}" Classes="label-dim" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="3" Grid.Column="1" x:Name="z13Cell31" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="3" Grid.Column="2" x:Name="z13Cell32" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="3" Grid.Column="3" x:Name="z13Cell33" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="4" x:Name="z13Time" Classes="label-dim" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="4" Grid.Column="1" x:Name="z13Cell41" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="4" Grid.Column="2" x:Name="z13Cell42" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="4" Grid.Column="3" x:Name="z13Cell43" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="5" Text="{i18n:Label z13_hits}" Classes="label-dim" FontSize="12" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="5" Grid.Column="1" x:Name="z13Cell51" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="5" Grid.Column="2" x:Name="z13Cell52" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Row="5" Grid.Column="3" x:Name="z13Cell53" Text="—" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <TextBlock Classes="label-dim" Text="{i18n:Label z13_explain}" FontSize="12" TextWrapping="Wrap" />
+                                    <Border x:Name="z13Banner" Background="#392F23" Padding="8" CornerRadius="5">
+                                        <TextBlock x:Name="z13Outcome" Foreground="#FFCF91" TextWrapping="Wrap" FontSize="13"/>
+                                    </Border>
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,6">
+                                        <StackPanel>
+                                            <TextBlock Text="{i18n:Label z13_draw}" />
+                                            <TextBlock Classes="label-dim" Text="{i18n:Label z13_average}" FontSize="11"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" x:Name="z13Watts" VerticalAlignment="Center" Foreground="#4CC2FF" FontSize="20" FontWeight="SemiBold"/>
+                                    </Grid>
+                                </StackPanel>
                                 <CheckBox x:Name="checkApplyPower"
                                           Content="{i18n:Label auto_apply_power_limits}"
                                           ToolTip.Tip=""

@@ -1244,6 +1244,8 @@ public partial class FansWindow : Window
                 buttonZ13Power.IsVisible = labelZ13Power.IsVisible = true;
                 checkApplyPower.IsVisible = labelPowerLimitsUnsupported.IsVisible = false;
                 labelZ13Power.Text = Labels.Get("z13_power_manual");
+                z13Results.IsVisible = true;
+                RefreshZ13Report();
                 LoadZ13Slider(sliderPL1, labelPL1, "limit_slow", wmi.GetAttributeRange(Platform.Linux.AsusAttributes.PptPl1Spl)?.Default, 60);
                 LoadZ13Slider(sliderPL2, labelPL2, "limit_fast", wmi.GetAttributeRange(Platform.Linux.AsusAttributes.PptPl2Sppt)?.Default, 75);
                 LoadZ13Slider(sliderFppt, labelFppt, "limit_fppt", wmi.GetAttributeRange(Platform.Linux.AsusAttributes.PptFppt)?.Default, 86);
@@ -1480,9 +1482,10 @@ public partial class FansWindow : Window
         gridPL1.IsEnabled = gridPL2.IsEnabled = gridFppt.IsEnabled = false;
         try
         {
-            string result = await Task.Run(() => controller.ApplyZ13Power(mode, sustained, fast, slow));
-            if (Mode.Modes.GetCurrent() == mode)
-                labelZ13Power.Text = result;
+            labelZ13Power.Text = Labels.Get("z13_sending");
+            await Task.Run(() => controller.ApplyZ13Power(mode, sustained, fast, slow));
+            labelZ13Power.Text = Labels.Get("z13_power_manual");
+            RefreshZ13Report();
         }
         catch (Exception ex)
         {
@@ -1584,6 +1587,8 @@ public partial class FansWindow : Window
 
     private void RefreshSensors()
     {
+        if (z13Results.IsVisible)
+            RefreshZ13Report();
         try
         {
             var wmi = App.Wmi;

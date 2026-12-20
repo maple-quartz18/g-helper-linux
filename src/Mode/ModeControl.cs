@@ -1,4 +1,5 @@
 using GHelper.Linux.I18n;
+using Z13Smu = GHelper.Linux.Platform.Linux.RyzenSmu;
 
 namespace GHelper.Linux.Mode;
 
@@ -96,17 +97,73 @@ public class ModeControl
     private readonly object _setLock = new();
     private long _lastModeChange;
 
-    // Keep mode changes outside the explicit transaction, including readback.
-    internal string ApplyZ13Power(int mode, int sustained, int fast, int slow)
+    private volatile Z13Smu.PowerReport? _powerReport;
+    internal Z13Smu.PowerReport? LastPowerReport => _powerReport;
+
+    internal void ApplyZ13Power(int mode, int sustained, int fast, int slow)
     {
         lock (_setLock)
         {
-            if (!Platform.Linux.RyzenPower.ManualZ13 || App.Smu == null)
-                return Labels.Get("not_available_short");
-            if (!_modeTask.IsCompletedSuccessfully || mode != Modes.GetCurrent() ||
-                Environment.TickCount64 - _lastModeChange < 2000)
-                return Labels.Get("z13_power_wait");
-            return App.Smu.ApplyZ13Power(sustained, fast, slow);
+            if (mode != Modes.GetCurrent())
+                return;
+            var request = new Z13Smu.Limits(sustained, slow, fast);
+            if (!Platform.Linux.RyzenPower.ManualZ13 || App.Smu == null ||
+                !_modeTask.IsCompletedSuccessfully || Environment.TickCount64 - _lastModeChange < 2000)
+            {
+                _powerReport = new(request, Error: Labels.Get("z13_power_wait"));
+                return;
+            }
+            _powerReport = null;
+            var report = App.Smu.ApplyZ13Power(sustained, fast, slow);
+            _powerReport = report;
+            if (report.Error == null && report.First != null)
+                _ = ObservePowerAsync(mode, report);
+        }
+    }
+
+    private static int Hit(float value, float target) => Math.Abs(value - target) < .1f ? 1 : 0;
+
+    private async Task ObservePowerAsync(int mode, Z13Smu.PowerReport report)
+    {
+        try
+        {
+            foreach (int seconds in new[] { 1, 5, 15, 30, 60 })
+            {
+                long wait = report.SentAt + seconds * 1000L - Environment.TickCount64;
+                if (wait > 0)
+                    await Task.Delay((int)wait).ConfigureAwait(false);
+                lock (_setLock)
+                {
+                    // A newer request or a profile change invalidates this observation.
+                    if (!ReferenceEquals(report, _powerReport) || mode != Modes.GetCurrent())
+                        return;
+                    long elapsed = Environment.TickCount64 - report.SentAt;
+                    if (elapsed > seconds * 1000L + 1500 || Z13Smu.SampleZ13Limits() is not { } value)
+                    {
+                        _powerReport = report with { Error = Labels.Get("z13_power_incomplete") };
+                        return;
+                    }
+                    report = report with { Latest = value, SampleMs = Environment.TickCount64 - report.SentAt,
+                        Samples = report.Samples + 1, SplHits = report.SplHits + Hit(value.Spl, report.Request.Spl),
+                        SpptHits = report.SpptHits + Hit(value.Sppt, report.Request.Sppt),
+                        FpptHits = report.FpptHits + Hit(value.Fppt, report.Request.Fppt) };
+                    _powerReport = report;
+                    Helpers.Logger.WriteLine($"Z13 PM +{report.SampleMs}ms: {value}, requested={report.Request}");
+                    if (report.Samples == 5 && report.SplHits == 5 && report.SpptHits == 5 && report.FpptHits == 5)
+                    {
+                        Helpers.AppConfig.SetMode("limit_slow", (int)report.Request.Spl);
+                        Helpers.AppConfig.SetMode("limit_fast", (int)report.Request.Sppt);
+                        Helpers.AppConfig.SetMode("limit_fppt", (int)report.Request.Fppt);
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Helpers.Logger.WriteLine("Z13 PM observation failed", ex);
+            lock (_setLock)
+                if (ReferenceEquals(report, _powerReport))
+                    _powerReport = report with { Error = Labels.Get("z13_power_incomplete") };
         }
     }
 
@@ -128,6 +185,7 @@ public class ModeControl
         if (!Modes.Exists(mode))
             mode = 0;
 
+        _powerReport = null;
         _lastModeChange = Environment.TickCount64;
         Modes.SetCurrent(mode, persist);
         int baseMode = Modes.GetBase(mode);
