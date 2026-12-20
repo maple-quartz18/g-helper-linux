@@ -14,6 +14,10 @@ namespace GHelper.Linux.Platform.Linux;
 /// </summary>
 public static class RyzenPower
 {
+    // GZ302EA uses a single manual MP1 transaction. Even ryzenadj -i
+    // sends mailbox test messages, so do not probe it on this model.
+    public static bool ManualZ13 => Helpers.AppConfig.ContainsModel("GZ302EA");
+
     private static HashSet<string>? _supported;
     private static Dictionary<string, float>? _limits;
     private static bool _probed;
@@ -182,6 +186,8 @@ public static class RyzenPower
 
     private static HashSet<string>? ProbeLocked()
     {
+        if (ManualZ13)
+            return null;
         _probed = true;
         _supported = null;
         _limits = null;
@@ -305,6 +311,8 @@ public static class RyzenPower
 
     private static bool ApplyLocked(IReadOnlyCollection<(string Param, int Raw)> settings, bool interactive, bool quiet)
     {
+        if (ManualZ13)
+            return false;
         var pending = settings
             .Where(s => !_confirmedUnsupported.Contains(s.Param))
             .ToList();
@@ -411,7 +419,7 @@ public static class RyzenPower
     /// </summary>
     public static void ApplySavedOnStart()
     {
-        if (!IsRyzenCpu)
+        if (ManualZ13 || !IsRyzenCpu)
             return;
         var batch = new List<(string, int)>();
         foreach (var param in Defaults.Keys)

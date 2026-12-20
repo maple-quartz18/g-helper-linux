@@ -37,7 +37,7 @@ namespace GHelper.Linux.Platform.Linux;
 ///   - All SMU interactions logged
 ///   - Application-level lock (defense-in-depth over kernel mutex)
 /// </summary>
-public sealed class RyzenSmu : IGpuCurveOptimizer
+public sealed partial class RyzenSmu : IGpuCurveOptimizer
 {
     private const string DriverPath = "/sys/kernel/ryzen_smu_drv";
     private const string RsmuCmdPath = DriverPath + "/rsmu_cmd";
@@ -108,7 +108,7 @@ public sealed class RyzenSmu : IGpuCurveOptimizer
     private SmuCommandSet? _commands;
     private string CmdPath => _commands?.Mp1 == true ? Mp1CmdPath : RsmuCmdPath;
     private int _codename = -1;
-    private readonly object _smuLock = new();  // Defense-in-depth over kernel mutex
+    private static readonly object _smuLock = new();  // Defense-in-depth over kernel mutex
     private RyzenIGpuCurveOptimizer? _igpuCurveOptimizer;
 
     /// <summary>Whether the driver is present, the CPU is supported, and validation passed.</summary>
@@ -413,6 +413,8 @@ public sealed class RyzenSmu : IGpuCurveOptimizer
         {
             try
             {
+                if (_mailboxFault)
+                    return (0, null);
                 // Step 1: Write arguments (6x uint32 = 24 bytes, little-endian)
                 var argsBytes = new byte[24];
                 BitConverter.TryWriteBytes(argsBytes.AsSpan(0, 4), arg0);

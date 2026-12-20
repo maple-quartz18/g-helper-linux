@@ -94,6 +94,21 @@ public class ModeControl
     }
 
     private readonly object _setLock = new();
+    private long _lastModeChange;
+
+    // Keep mode changes outside the explicit transaction, including readback.
+    internal string ApplyZ13Power(int mode, int sustained, int fast, int slow)
+    {
+        lock (_setLock)
+        {
+            if (!Platform.Linux.RyzenPower.ManualZ13 || App.Smu == null)
+                return Labels.Get("not_available_short");
+            if (!_modeTask.IsCompletedSuccessfully || mode != Modes.GetCurrent() ||
+                Environment.TickCount64 - _lastModeChange < 2000)
+                return Labels.Get("z13_power_wait");
+            return App.Smu.ApplyZ13Power(sustained, fast, slow);
+        }
+    }
 
     /// <summary>
     /// Set performance mode and apply all associated settings.
@@ -113,6 +128,7 @@ public class ModeControl
         if (!Modes.Exists(mode))
             mode = 0;
 
+        _lastModeChange = Environment.TickCount64;
         Modes.SetCurrent(mode, persist);
         int baseMode = Modes.GetBase(mode);
         int oldBaseMode = Modes.GetBase(oldMode);
@@ -475,7 +491,7 @@ public class ModeControl
     /// <summary>Apply saved CPU power limits for the given mode (gated by per-mode auto_apply_power).</summary>
     private void AutoCpuPower(int mode)
     {
-        if (!Helpers.AppConfig.IsMode("auto_apply_power"))
+        if (Platform.Linux.RyzenPower.ManualZ13 || !Helpers.AppConfig.IsMode("auto_apply_power"))
             return;
 
         var wmi = App.Wmi;

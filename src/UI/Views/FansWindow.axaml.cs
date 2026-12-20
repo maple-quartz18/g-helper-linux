@@ -1198,6 +1198,8 @@ public partial class FansWindow : Window
 
     private void CheckApplyPower_Changed(object? sender, RoutedEventArgs e)
     {
+        if (Platform.Linux.RyzenPower.ManualZ13)
+            return;
         bool enabled = checkApplyPower.IsChecked ?? false;
         Helpers.AppConfig.SetMode("auto_apply_power", enabled ? 1 : 0);
     }
@@ -1225,7 +1227,12 @@ public partial class FansWindow : Window
         gridPL1.IsVisible = supported.Pl1;
         gridPL2.IsVisible = supported.Pl2;
         gridFppt.IsVisible = supported.Fppt;
-        checkApplyPower.IsVisible = supported.Any;
+        bool manual = Platform.Linux.RyzenPower.ManualZ13;
+        checkApplyPower.IsVisible = supported.Any && !manual;
+        buttonZ13Power.IsVisible = manual && supported.Pl1 && supported.Pl2 && supported.Fppt;
+        labelZ13Power.IsVisible = manual;
+        if (manual)
+            labelZ13Power.Text = Labels.Get("z13_power_manual");
         labelPowerLimitsUnsupported.IsVisible = !supported.Any;
 
         int maxTotal = Mode.ModeControl.GetMaxTotal();
@@ -1425,11 +1432,46 @@ public partial class FansWindow : Window
     /// <summary>Debounce PL slider writes - only write 300ms after the user stops dragging.</summary>
     private void SchedulePLWrite()
     {
+        if (Platform.Linux.RyzenPower.ManualZ13)
+        {
+            labelZ13Power.Text = Labels.Get("z13_power_manual");
+            return;
+        }
         _plDebounce?.Stop();
         _plDebounce ??= new System.Timers.Timer(300) { AutoReset = false };
         _plDebounce.Elapsed -= PLDebounce_Elapsed;
         _plDebounce.Elapsed += PLDebounce_Elapsed;
         _plDebounce.Start();
+    }
+
+    private async void ApplyZ13Power_Click(object? sender, RoutedEventArgs e)
+    {
+        var controller = App.Mode;
+        if (controller == null || !Platform.Linux.RyzenPower.ManualZ13)
+            return;
+        int mode = Mode.Modes.GetCurrent();
+        int sustained = (int)sliderPL1.Value, fast = (int)sliderFppt.Value, slow = (int)sliderPL2.Value;
+        _sensorTimer.Stop();
+        buttonZ13Power.IsEnabled = buttonCpuReset.IsEnabled = false;
+        gridPL1.IsEnabled = gridPL2.IsEnabled = gridFppt.IsEnabled = false;
+        try
+        {
+            string result = await Task.Run(() => controller.ApplyZ13Power(mode, sustained, fast, slow));
+            if (Mode.Modes.GetCurrent() == mode)
+                labelZ13Power.Text = result;
+        }
+        catch (Exception ex)
+        {
+            Helpers.Logger.WriteLine("Z13 power apply failed", ex);
+            labelZ13Power.Text = Labels.Get("failed");
+        }
+        finally
+        {
+            if (IsVisible)
+                _sensorTimer.Start();
+            buttonZ13Power.IsEnabled = buttonCpuReset.IsEnabled = true;
+            gridPL1.IsEnabled = gridPL2.IsEnabled = gridFppt.IsEnabled = true;
+        }
     }
 
     private void PLDebounce_Elapsed(object? sender, System.Timers.ElapsedEventArgs e)
@@ -2226,6 +2268,13 @@ public partial class FansWindow : Window
         Helpers.AppConfig.RemoveMode("limit_fppt");
         Helpers.AppConfig.RemoveMode("auto_apply_power");
 
+        if (Platform.Linux.RyzenPower.ManualZ13)
+        {
+            // Return control to the platform profile without replaying PPT defaults.
+            App.Mode?.SetPerformanceMode(Mode.Modes.GetCurrent(), persist: false);
+            LoadPowerLimits();
+            return;
+        }
         buttonCpuReset.IsEnabled = false;
         Task.Run(() =>
         {

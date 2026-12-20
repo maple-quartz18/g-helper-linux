@@ -1017,6 +1017,10 @@ public class LinuxAsusWmi : IHardwareControl
 
     public bool SetPptLimit(string attribute, int watts)
     {
+        if (RyzenPower.ManualZ13 && attribute is "ppt_pl1_spl" or "ppt_pl2_sppt"
+            or "ppt_fppt" or "ppt_pl3_fppt" or "ppt_apu_sppt" or "ppt_platform_sppt")
+            return false;
+
         // Lock: the FW-attr watcher thread reads this dictionary.
         lock (_lastWrittenInt)
         {

@@ -101,6 +101,9 @@
                                     </StackPanel>
                                 </Grid>
 
+                                <TextBlock x:Name="labelZ13Power" IsVisible="False" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <Button x:Name="buttonZ13Power" Classes="ghelper" IsVisible="False"
+                                        Content="{i18n:Label apply}" Click="ApplyZ13Power_Click" />
                                 <CheckBox x:Name="checkApplyPower"
                                           Content="{i18n:Label auto_apply_power_limits}"
                                           ToolTip.Tip=""
