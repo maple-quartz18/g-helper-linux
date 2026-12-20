@@ -4,6 +4,10 @@ namespace GHelper.Linux.Platform.Linux;
 
 public sealed partial class RyzenSmu
 {
+    internal const int MinPowerWatts = 1;
+    internal const int MaxPowerWatts = 120;
+    internal static bool ValidWatts(int watts) => watts is >= MinPowerWatts and <= MaxPowerWatts;
+
     // Process-wide: device re-detection must not silently clear a failed transaction.
     private static bool _mailboxFault;
 
@@ -29,13 +33,15 @@ public sealed partial class RyzenSmu
                 if (_mailboxFault)
                     return Labels.Get("z13_power_fault");
                 if (!RyzenPower.ManualZ13 || !IsAvailable || _codename != CODENAME_STRIX_HALO ||
-                    CmdPath != Mp1CmdPath || SysfsHelper.ReadAttribute(DriverPath + "/drv_version") != "0.1.7-gfxco3")
+                    CmdPath != Mp1CmdPath || !IsWritable(Mp1CmdPath) || !IsWritable(SmuArgsPath) ||
+                    !int.TryParse(SysfsHelper.ReadAttribute(CodenamePath), out int cpu) || cpu != CODENAME_STRIX_HALO ||
+                    !uint.TryParse(SysfsHelper.ReadAttribute("/sys/module/ryzen_smu/parameters/smu_timeout_attempts"), out uint attempts) ||
+                    attempts == 0)
                     return Labels.Get("not_available_short");
 
-                // GZ302EA firmware limits. Never normalize an invalid triple by raising a limit.
-                if (sustained is < 28 or > 80 || slow is < 32 or > 92 ||
-                    fast is < 45 or > 93 || sustained > slow || slow > fast)
-                    return Labels.Get("failed") + " (SPL ≤ SPPT ≤ FPPT)";
+                if (!ValidWatts(sustained) || !ValidWatts(slow) || !ValidWatts(fast) ||
+                    sustained > slow || slow > fast)
+                    return Labels.Get("failed") + $" ({MinPowerWatts}–{MaxPowerWatts} W, SPL ≤ SPPT ≤ FPPT)";
 
                 try
                 {
@@ -46,7 +52,7 @@ public sealed partial class RyzenSmu
                     var previous = ReadZ13Limits();
                     Helpers.Logger.WriteLine($"Z13 before MP1: SPL={previous.Sustained} FPPT={previous.Fast} SPPT={previous.Slow}");
 
-                    // gfxco3 bounds the idle and response polls in smu_send_command.
+                    // The driver bounds the idle and response polls in smu_send_command.
                     // No helper process, raw SMN writes, EC fallback or retry.
                     foreach (var (id, watts) in new[] { (0x14u, sustained), (0x15u, fast), (0x16u, slow) })
                     {

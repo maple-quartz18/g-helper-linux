@@ -1214,6 +1214,19 @@ public partial class FansWindow : Window
 
     // Power Limits
 
+    private static void LoadZ13Slider(Slider slider, TextBlock label, string key, int? defaultWatts, int fallback)
+    {
+        slider.Minimum = Platform.Linux.RyzenSmu.MinPowerWatts;
+        slider.Maximum = Platform.Linux.RyzenSmu.MaxPowerWatts;
+        slider.TickFrequency = slider.SmallChange = 1;
+        slider.IsSnapToTickEnabled = true;
+        int watts = Helpers.AppConfig.GetMode(key);
+        if (!Platform.Linux.RyzenSmu.ValidWatts(watts))
+            watts = defaultWatts is int d && Platform.Linux.RyzenSmu.ValidWatts(d) ? d : fallback;
+        slider.Value = watts;
+        label.Text = $"{watts}W";
+    }
+
     private void LoadPowerLimits()
     {
         var wmi = App.Wmi;
@@ -1222,17 +1235,28 @@ public partial class FansWindow : Window
 
         _updatingPLSliders = true;
 
-        // Show only the limits this device can set (issue #365).
+        if (Platform.Linux.RyzenPower.ManualZ13)
+        {
+            // MP1 has its own range. A legacy WMI read can return a placeholder 5 W.
+            try
+            {
+                gridPL1.IsVisible = gridPL2.IsVisible = gridFppt.IsVisible = true;
+                buttonZ13Power.IsVisible = labelZ13Power.IsVisible = true;
+                checkApplyPower.IsVisible = labelPowerLimitsUnsupported.IsVisible = false;
+                labelZ13Power.Text = Labels.Get("z13_power_manual");
+                LoadZ13Slider(sliderPL1, labelPL1, "limit_slow", wmi.GetAttributeRange(Platform.Linux.AsusAttributes.PptPl1Spl)?.Default, 60);
+                LoadZ13Slider(sliderPL2, labelPL2, "limit_fast", wmi.GetAttributeRange(Platform.Linux.AsusAttributes.PptPl2Sppt)?.Default, 75);
+                LoadZ13Slider(sliderFppt, labelFppt, "limit_fppt", wmi.GetAttributeRange(Platform.Linux.AsusAttributes.PptFppt)?.Default, 86);
+            }
+            finally { _updatingPLSliders = false; }
+            return;
+        }
+
         var supported = Mode.CpuPowerLimitSupport.For(wmi);
         gridPL1.IsVisible = supported.Pl1;
         gridPL2.IsVisible = supported.Pl2;
         gridFppt.IsVisible = supported.Fppt;
-        bool manual = Platform.Linux.RyzenPower.ManualZ13;
-        checkApplyPower.IsVisible = supported.Any && !manual;
-        buttonZ13Power.IsVisible = manual && supported.Pl1 && supported.Pl2 && supported.Fppt;
-        labelZ13Power.IsVisible = manual;
-        if (manual)
-            labelZ13Power.Text = Labels.Get("z13_power_manual");
+        checkApplyPower.IsVisible = supported.Any;
         labelPowerLimitsUnsupported.IsVisible = !supported.Any;
 
         int maxTotal = Mode.ModeControl.GetMaxTotal();
