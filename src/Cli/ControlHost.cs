@@ -10,6 +10,7 @@ using GHelper.Linux.Platform.Linux;
 namespace GHelper.Linux.Cli;
 
 [JsonSerializable(typeof(RyzenSmu.PowerReport))]
+[JsonSerializable(typeof(RyzenSmu.Limits))]
 [JsonSerializable(typeof(CurveOptimizerApplyResult))]
 internal partial class WireJson : JsonSerializerContext { }
 
@@ -132,6 +133,11 @@ internal static class ControlHost
                 case ["ppt",var sustained,var fast,var slow]:
                     var report=smu.ApplyZ13Power(int.Parse(sustained),int.Parse(fast),int.Parse(slow));
                     return (0,JsonSerializer.Serialize(report,WireJson.Default.PowerReport));
+                case ["ppt-read"]:
+                    var limits = RyzenSmu.SampleZ13LimitsLocal();
+                    return limits is { } value
+                        ? (0, JsonSerializer.Serialize(value, WireJson.Default.Limits))
+                        : (1, "PM Table read unavailable");
                 case ["curve",var index,var payload] when index is "0" or "1" or "2":
                     int fan=int.Parse(index);
                     if (payload=="reset") App.Wmi!.ResetFanCurveToDefaults(fan);
@@ -162,7 +168,7 @@ internal static class ControlHost
         using var signal=PosixSignalRegistration.Create(PosixSignal.SIGTERM,c=>{c.Cancel=true;done.Set();});
         for(int i=0;i<45;i++)
         {
-            if (Z13Clocks.Find()!=null && File.Exists("/sys/kernel/ryzen_smu_drv/igpu_margin") &&
+            if (Z13Clocks.Find()!=null && File.Exists("/sys/kernel/ryzen_smu_drv/pm_table") &&
                 File.Exists("/sys/devices/system/cpu/cpufreq/boost")) break;
             Thread.Sleep(1000);
         }

@@ -31,7 +31,26 @@ public sealed partial class RyzenSmu
         return new Limits(a, c, b);
     }
 
-    internal static Limits? SampleZ13Limits() => RyzenPower.WithSmuLock<Limits?>(() =>
+    internal static Limits? SampleZ13Limits()
+    {
+        if (Cli.ControlHost.Client)
+        {
+            var reply = Cli.ControlHost.Call("ppt-read");
+            if (reply.Exit != 0)
+                return null;
+            try
+            {
+                return System.Text.Json.JsonSerializer.Deserialize(reply.Text, Cli.WireJson.Default.Limits);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
+        return SampleZ13LimitsLocal();
+    }
+
+    internal static Limits? SampleZ13LimitsLocal() => RyzenPower.WithSmuLock<Limits?>(() =>
     {
         lock (_smuLock)
         {
