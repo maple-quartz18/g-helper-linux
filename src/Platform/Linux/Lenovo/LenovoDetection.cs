@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace GHelper.Linux.Platform.Linux.Lenovo;
 
 /// <summary>
@@ -29,6 +31,13 @@ public static class LenovoDetection
     /// performance is unreliable; the setter must bounce through balanced.</summary>
     public static bool HasQuietToPerformanceBug() => BiosPrefix() == "J2CN";
 
+    /// <summary>Conservation mode stops at 80% on models from 2022, at 60% on older ones. Generation 7 is
+    /// 2022: the number after the platform letters in the DMI name ("LOQ 15AHP9" is 9). The Legion Go
+    /// ("Legion Go 8APU1") is from 2023.</summary>
+    internal static bool ConservesAt80(string? model) =>
+        model?.Contains("Legion Go") == true
+        || Regex.Match(model ?? "", @"[A-Z]{3}(\d{1,2})") is { Success: true } m && int.Parse(m.Groups[1].Value) >= 7;
+
     // Capability probes (presence of a sysfs node == capability)
 
     public static bool HasPlatformProfile() => SysfsHelper.Exists(SysfsHelper.PlatformProfile);
@@ -36,6 +45,10 @@ public static class LenovoDetection
     public static bool HasIdeapad() => LenovoSysfs.IdeapadDevice() != null;
 
     public static bool HasFanMode() => LenovoSysfs.IdeapadAttr("fan_mode") != null;
+
+    /// <summary>fan_mode that ends dust cleaning. The firmware can read back codes the kernel refuses to
+    /// write (133 for 0, 3 for 1), so only 1 and 4 are put back.</summary>
+    internal static int FanModeAfterCleaning(int before) => before is 1 or 4 ? before : 0;
 
     public static bool HasConservationMode() => LenovoSysfs.IdeapadAttr("conservation_mode") != null;
 

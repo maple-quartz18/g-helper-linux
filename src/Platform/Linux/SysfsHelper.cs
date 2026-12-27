@@ -29,7 +29,7 @@ public static class SysfsHelper
     public const string AsusWmiPlatform = "/sys/devices/platform/asus-nb-wmi";
     public const string AsusBusPlatform = "/sys/bus/platform/devices/asus-nb-wmi";
     public const string FirmwareAttributes = "/sys/class/firmware-attributes/asus-armoury/attributes";
-    public const string PowerSupply = "/sys/class/power_supply";
+    public static readonly string PowerSupply = HostPath("/sys/class/power_supply");
     public const string Backlight = "/sys/class/backlight";
     public const string Leds = "/sys/class/leds";
     public const string Thermal = "/sys/class/thermal";
@@ -628,6 +628,15 @@ public static class SysfsHelper
             Helpers.Logger.WriteLine("SysfsHelper.FindBattery() failed", ex);
         }
         return null;
+    }
+
+    /// <summary>Full and design capacity of a battery. A battery reports energy
+    /// (uWh) or charge (uAh), never both. -1 when missing.</summary>
+    public static (int Full, int Design, string Unit) ReadBatteryCapacity(string batteryDir)
+    {
+        bool energy = File.Exists(Path.Combine(batteryDir, "energy_full"));
+        string name = Path.Combine(batteryDir, energy ? "energy_full" : "charge_full");
+        return (ReadInt(name), ReadInt(name + "_design"), energy ? "Wh" : "Ah");
     }
 
     /// <summary>

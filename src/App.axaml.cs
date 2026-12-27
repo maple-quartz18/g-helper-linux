@@ -663,7 +663,7 @@ public class App : Application
 
     public static void RefreshGpuControlIfMissing()
     {
-        if (GpuControl != null && GpuControl.IsAvailable())
+        if (GpuControl is LinuxNvidiaGpuControl)
             return;
         try
         {
@@ -674,6 +674,9 @@ public class App : Application
                 Logger.WriteLine($"GPU Control: re-detected NVIDIA - {nvidia.GetGpuName() ?? "Unknown"}");
                 return;
             }
+            // Without the NVIDIA driver at startup this is the iGPU
+            if (GpuControl?.IsAvailable() == true)
+                return;
             var amd = new LinuxAmdGpuControl();
             if (amd.IsAvailable())
             {
@@ -1361,6 +1364,10 @@ public class App : Application
             try
             { Task.Run(GHelper.Linux.Input.MKeyControl.ApplyAll); }
             catch { }
+
+            // The CPU loses the undervolt in sleep.
+            if (AppConfig.IsMode("auto_uv"))
+                Task.Run(() => Mode?.AutoCpuUndervolt());
 
             // Resume can reset the codec controls.
             if (AppConfig.Is(Platform.Linux.Cs35l56SoftVolume.ConfigKey))

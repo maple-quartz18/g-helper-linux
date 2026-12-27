@@ -14,7 +14,7 @@ namespace GHelper.Linux.Platform.Linux.Lenovo;
 ///   Fan curves: no mainline interface - reported unsupported.
 ///
 ///   Battery: charge_control_end_threshold when present, else the battery
-///     extension charge_types (Long_Life = ~60% cap from ideapad, 80% from
+///     extension charge_types (Long_Life = 60% or 80% cap from ideapad, 80% from
 ///     lenovo-wmi-other on kernel 7.2+), else the deprecated conservation_mode.
 ///
 ///   PPT power limits: /sys/class/firmware-attributes/lenovo-wmi-other-0/
@@ -251,12 +251,13 @@ public class LinuxLenovoWmi : IHardwareControl
         return -1;
     }
 
-    /// <summary>Long_Life cap. ideapad (~60%) always exposes conservation_mode
-    /// next to charge_types; lenovo-wmi-other (80%, kernel 7.2+) only
-    /// registers charge_types when ideapad lacks the feature.</summary>
+    /// <summary>Long_Life cap. ideapad (60% or 80% by model) always exposes
+    /// conservation_mode next to charge_types; lenovo-wmi-other (80%, kernel 7.2+)
+    /// only registers charge_types when ideapad lacks the feature.</summary>
     public static int ConservationCap =>
-        LenovoSysfs.IdeapadAttr("conservation_mode") == null
-        && LenovoSysfs.BatteryChargeTypes() != null ? 80 : 60;
+        (LenovoSysfs.IdeapadAttr("conservation_mode") == null && LenovoSysfs.BatteryChargeTypes() != null)
+        || LenovoDetection.ConservesAt80(SysfsHelper.ReadAttribute(Path.Combine(SysfsHelper.DmiId, "product_version")))
+            ? 80 : 60;
 
     /// <summary>True when only the conservation toggle (fixed cap) backs the
     /// charge limit: no native percent threshold file. The charge-limit
@@ -275,7 +276,19 @@ public class LinuxLenovoWmi : IHardwareControl
         {
             string path = Path.Combine(_batteryDir, "charge_control_end_threshold");
             if (File.Exists(path))
-                return SysfsHelper.WriteInt(path, percent);
+            {
+                // ThinkPad: charging begins below the start threshold, and the kernel refuses an end threshold below it.
+                string startPath = Path.Combine(_batteryDir, "charge_control_start_threshold");
+                int start = SysfsHelper.ReadInt(startPath, 0);
+                // A start 5 below the end stays 5 below the new end.
+                bool follow = start > 0 && (percent == 100 || start == SysfsHelper.ReadInt(path, 0) - 5);
+                if (start >= percent)
+                    SysfsHelper.WriteInt(startPath, percent - 5);
+                bool ok = SysfsHelper.WriteInt(path, percent);
+                if (ok && follow)
+                    SysfsHelper.WriteInt(startPath, percent - 5);
+                return ok;
+            }
         }
 
         // Conservation mode is a fixed cap: enable it for any requested limit
@@ -717,7 +730,7 @@ public class LinuxLenovoWmi : IHardwareControl
         // runtime PM on: probing it (hwmon/NVML/nvidia-smi) wakes it or keeps
         // resetting its autosuspend timer. Fall through to the APU/amdgpu
         // sensor instead.
-        bool nvSkip = Gpu.NVidia.LinuxNvidiaGpuControl.ShouldSkipDgpuTelemetry();
+        bool nvSkip = Gpu.NVidia.LinuxNvidiaGpuControl.ShouldSkipDgpuPoll();
 
         var nvidiaHwmon = nvSkip ? null : SysfsHelper.FindHwmonByName("nvidia");
         if (nvidiaHwmon != null)

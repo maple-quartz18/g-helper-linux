@@ -64,13 +64,16 @@ public static class Program
             LenovoCatalogTests.RunAll();
             HoverHelpTests.RunAll();
             MouseModelTests.RunAll();
+            LenovoDustCleanTests.RunAll();
             ComboItemsTests.RunAll();
             Z13KeyboardTests.RunAll();
             ModeSlotTests.RunAll();
             HidIdleCloseTests.RunAll();
             PlasmaPanelLayoutTests.RunAll();
+            MutterBackendTests.RunAll();
             SpeechTests.RunAll();
             LenovoRgbTests.RunAll();
+            LenovoConservationTests.RunAll();
             LenovoKeyTests.RunAll();
             RyzenIGpuCurveOptimizerTests.RunAll();
             Z13ClockTests.RunAll();
@@ -91,6 +94,7 @@ public static class Program
             HotkeyMapTests.RunAll();
             Cs35l56SoftVolumeTests.RunAll();
             HeadsetModelTests.RunAll();
+            ThinkPadChargeTests.RunAll();
             CliTests.RunAll();
             MatrixTextTests.RunAll();
             KeyboardTests.RunAll();
