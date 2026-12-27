@@ -17,6 +17,7 @@ public sealed partial class RyzenSmu
 
     // Process-wide: device re-detection must not silently clear a failed transaction.
     private static bool _mailboxFault;
+    internal static bool PowerWritesAvailable => !_mailboxFault && !RyzenPower.Shared.TimedOut;
 
     private static Limits ReadZ13Limits()
     {

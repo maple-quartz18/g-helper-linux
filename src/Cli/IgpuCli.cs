@@ -6,6 +6,7 @@ namespace GHelper.Linux.Cli;
 internal static class IgpuCli
 {
     internal static event Action? MarginChanged;
+    internal static Action<RyzenSmu.PowerReport>? PowerApplied;
     internal static void RefreshCo() => MarginChanged?.Invoke();
     internal static bool Matches(IReadOnlyList<string> args) =>
         args.Count > 0 && (args[0]=="--gfxoff" || args[0]=="--fppt" || args[0].StartsWith("--igpu-", StringComparison.Ordinal));
@@ -52,6 +53,7 @@ internal static class IgpuCli
             if (cmd.Kind == "fppt")
             {
                 var r = (existing ?? new RyzenSmu()).ApplyFppt(cmd.Min);
+                PowerApplied?.Invoke(r);
                 bool match = r.FastStatus==1 && r.First is {} x && Math.Abs(x.Fppt-cmd.Min)<0.1;
                 return new(match ? 0:1,
                     $"requested_fppt_w={cmd.Min} mp1_15={r.FastStatus?.ToString("X2") ?? "unknown"} readback_250ms={r.First} {r.Error}");

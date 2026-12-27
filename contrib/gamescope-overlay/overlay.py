@@ -10,6 +10,7 @@ import struct
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 from Xlib import Xatom, display, error
@@ -92,6 +93,21 @@ def display_gpu(text):
             f"固件上限  {data.get('firmware_limit_mhz', '未知')} MHz")
 
 
+def power_limits(value):
+    if not isinstance(value, dict):
+        return '未提供'
+    return '  '.join(f"{name} {value.get(key, '—')} W" for name, key in
+                    [('SPL', 'Spl'), ('SPPT', 'Sppt'), ('FPPT', 'Fppt')])
+
+
+def smu_status(value):
+    if value is None:
+        return '未发送'
+    if not isinstance(value, int):
+        return '未知'
+    return f'0x{value:02X} ' + ('已接受' if value == 1 else '未确认')
+
+
 def main():
     name = gamescope_display()
     if not name:
@@ -118,6 +134,9 @@ def main():
             self.pad = None
             self.pad_notifier = None
             self.pad_axis = {}
+            self.power_generation = 0
+            self.last_power_report = None
+            self.apu_power_w = None
             self.pad_watch = None
             self.pad_watch_notifier = None
             self.closing_overlay = False
@@ -182,6 +201,9 @@ def main():
             self.buttons([('自动频率', ('--igpu-clock','auto'))])
             self.spin_action('iGPU Margin', -30, 0, 0, lambda n: ('--igpu-margin',str(n)))
             self.label('APU 功耗草稿 W（SPL ≤ SPPT ≤ FPPT）')
+            self.apu = self.label('APU 平均功耗：待读取')
+            self.current_limits = self.label('当前功耗限制：尚未读取')
+            self.asus_spl = self.label('ASUS SPL 请求：尚无记录')
             row = QtWidgets.QHBoxLayout()
             self.watts = []
             for title, value in [('SPL',80),('FPPT',90),('SPPT',90)]:
@@ -198,6 +220,9 @@ def main():
             apply = QtWidgets.QPushButton('提交功耗请求')
             apply.clicked.connect(lambda: self.call('power', 'ppt', *(str(s.value()) for s in self.watts)))
             self.box.addWidget(apply)
+            snapshot = QtWidgets.QPushButton('读取当前功耗限制')
+            snapshot.clicked.connect(lambda: self.call('power-snapshot','--power-refresh'))
+            self.box.addWidget(snapshot)
             refresh = QtWidgets.QPushButton('刷新硬件状态')
             refresh.clicked.connect(self.refresh)
             self.box.addWidget(refresh)
@@ -513,6 +538,35 @@ def main():
             self.call('status','--control-status')
             self.call('fan','--fan-status')
             self.call('gpu','--igpu-status')
+            self.call('power-status','--power-status')
+
+        def render_power(self):
+            r = self.last_power_report
+            if not isinstance(r, dict):
+                self.power.setText('请求、命令状态、实际回读和持续值：尚无提交记录')
+                return
+            elapsed = r.get('SampleMs', 0) / 1000
+            count = r.get('Samples', 0)
+            error = r.get('Error') or '无'
+            self.power.setText(
+                '请求值：' + power_limits(r.get('Request')) +
+                '\n命令状态：SPL ' + smu_status(r.get('SplStatus')) +
+                '  SPPT ' + smu_status(r.get('SlowStatus')) +
+                '  FPPT ' + smu_status(r.get('FastStatus')) +
+                '\n250 ms 回读：' + power_limits(r.get('First')) +
+                f'\n持续回读（{elapsed:.1f} 秒，{count}/5 次）：' + power_limits(r.get('Latest')) +
+                '\n请求值匹配次数 SPL / SPPT / FPPT：' +
+                f"{r.get('SplHits', 0)} / {r.get('SpptHits', 0)} / {r.get('FpptHits', 0)}" +
+                '\n错误：' + str(error))
+
+        def schedule_power_updates(self):
+            self.power_generation += 1
+            generation = self.power_generation
+            for seconds in (1, 5, 15, 30, 60):
+                def update(gen=generation):
+                    if self.isVisible() and gen == self.power_generation:
+                        self.call('power-status','--power-status')
+                QtCore.QTimer.singleShot(seconds * 1000 + 350, update)
 
         def call(self, kind, *args):
             self.status.setText('正在通过 G-Helper 后台处理…')
@@ -540,13 +594,41 @@ def main():
             elif kind == 'power':
                 self.status.setText('功耗请求已返回，详见下方结果' if not code else '功耗请求失败')
                 try:
-                    report=json.loads(text)
-                    def part(key):
-                        value=report.get(key)
-                        return json.dumps(value,ensure_ascii=False) if value is not None else '未提供'
-                    self.power.setText('请求值：'+part('Request')+'\n命令状态 SPL / FPPT / SPPT：'+part('SplStatus')+' / '+part('FastStatus')+' / '+part('SlowStatus')+'\n250 ms 回读：'+part('First')+'\n持续生效值：'+part('Latest')+'\n实际功耗：后台未提供\n错误：'+part('Error'))
+                    self.last_power_report=json.loads(text)
+                    self.render_power()
+                    if not self.last_power_report.get('Error') and self.last_power_report.get('First'):
+                        self.schedule_power_updates()
                 except (ValueError,TypeError):
                     self.power.setText('功耗请求失败：'+text)
+            elif kind in ('power-status', 'power-snapshot'):
+                if code:
+                    if kind == 'power-snapshot':
+                        self.status.setText('功耗限制读取失败：' + text[:200])
+                    else:
+                        self.apu.setText('APU 平均功耗：后台未提供')
+                    return
+                try:
+                    data=json.loads(text)
+                    self.last_power_report=data.get('Report')
+                    self.apu_power_w=data.get('ApuPowerW')
+                    limits = data.get('CurrentLimits')
+                    timestamp = data.get('CurrentLimitsUnixMs')
+                    when = datetime.fromtimestamp(timestamp / 1000).strftime('%H:%M:%S') if timestamp is not None else '—'
+                    self.current_limits.setText('最近限制回读（' + when + '）：' + power_limits(limits))
+                    asus = data.get('AsusSpl')
+                    if isinstance(asus, dict):
+                        accepted = '已接受' if asus.get('Accepted') else '失败'
+                        self.asus_spl.setText(f"ASUS SPL 请求 {asus.get('RequestW', '—')} W · {accepted}\n"
+                                              f"ASUS 缓存 {asus.get('CachedW', '—')} W · {asus.get('Error') or '无错误'}")
+                    else:
+                        self.asus_spl.setText('ASUS SPL 请求：尚无记录')
+                    self.apu.setText('APU 平均功耗：' +
+                        (f'{self.apu_power_w:.1f} W（AMDGPU hwmon）' if self.apu_power_w is not None else '不可用'))
+                    self.render_power()
+                    if kind == 'power-snapshot':
+                        self.status.setText('已读取当前功耗限制')
+                except (ValueError,TypeError):
+                    self.apu.setText('APU 平均功耗：后台未提供')
             else:
                 self.status.setText(('命令失败：' if code else '命令已返回：') + text[:300])
             if kind == 'command' and code == 0:

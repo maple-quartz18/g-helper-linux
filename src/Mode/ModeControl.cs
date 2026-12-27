@@ -125,6 +125,11 @@ public class ModeControl
 
     private async Task ObservePowerAsync(int mode, Z13Smu.PowerReport report)
     {
+        if (Cli.ControlHost.Client)
+        {
+            await ObserveRemotePowerAsync(mode, report).ConfigureAwait(false);
+            return;
+        }
         try
         {
             foreach (int seconds in new[] { 1, 5, 15, 30, 60 })
@@ -161,6 +166,47 @@ public class ModeControl
         catch (Exception ex)
         {
             Helpers.Logger.WriteLine("Z13 PM observation failed", ex);
+            lock (_setLock)
+                if (ReferenceEquals(report, _powerReport))
+                    _powerReport = report with { Error = Labels.Get("z13_power_incomplete") };
+        }
+    }
+
+    private async Task ObserveRemotePowerAsync(int mode, Z13Smu.PowerReport report)
+    {
+        try
+        {
+            foreach (int seconds in new[] { 1, 5, 15, 30, 60 })
+            {
+                long wait = report.SentAt + seconds * 1000L + 400 - Environment.TickCount64;
+                if (wait > 0) await Task.Delay((int)wait).ConfigureAwait(false);
+                var result = Cli.ControlHost.Call("--power-status");
+                var status = result.Exit == 0
+                    ? System.Text.Json.JsonSerializer.Deserialize(result.Text, Cli.WireJson.Default.PowerStatus)
+                    : null;
+                lock (_setLock)
+                {
+                    if (!ReferenceEquals(report, _powerReport) || mode != Modes.GetCurrent()) return;
+                    if (status?.Report is not { } current || current.SentAt != report.SentAt)
+                    {
+                        _powerReport = report with { Error = Labels.Get("z13_power_incomplete") };
+                        return;
+                    }
+                    report = current;
+                    _powerReport = current;
+                    if (current.Error != null) return;
+                    if (current.Samples == 5 && current.SplHits == 5 && current.SpptHits == 5 && current.FpptHits == 5)
+                    {
+                        Helpers.AppConfig.SetMode("limit_slow", (int)current.Request.Spl);
+                        Helpers.AppConfig.SetMode("limit_fast", (int)current.Request.Sppt);
+                        Helpers.AppConfig.SetMode("limit_fppt", (int)current.Request.Fppt);
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Helpers.Logger.WriteLine("Remote power observation failed", ex);
             lock (_setLock)
                 if (ReferenceEquals(report, _powerReport))
                     _powerReport = report with { Error = Labels.Get("z13_power_incomplete") };

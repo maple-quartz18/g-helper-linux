@@ -210,6 +210,8 @@ public static class CommandLine
         sb.AppendLine("  --daemon                     Run the Z13 hardware service without a display");
         sb.AppendLine("  --cpu-policy [sync]          Inspect all Z13 CPU policies or repair mismatches");
         sb.AppendLine("  --control-status             Show Z13 service PID and live policy");
+        sb.AppendLine("  --power-status               Show last power observation and AMDGPU-reported APU power (JSON)");
+        sb.AppendLine("  --power-refresh              Read one PM Table limit snapshot through the service (JSON)");
         sb.AppendLine("  --cpu-boost on|off           Change CPU boost through the service");
         sb.AppendLine(IgpuRequest.Help);
         Section(sb, "Start", o => o.Scope is CliScope.Startup or CliScope.Local);

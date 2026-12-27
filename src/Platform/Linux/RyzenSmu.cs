@@ -159,6 +159,10 @@ public sealed partial class RyzenSmu : IGpuCurveOptimizer
             }
 
             var version = SysfsHelper.ReadAttribute(VersionPath);
+            Capabilities = DriverCapabilities.Probe();
+            Helpers.Logger.WriteLine($"RyzenSmu: driver={Capabilities.DriverVersion ?? "unknown"}, " +
+                $"PM={Capabilities.TableVersion:X}/{Capabilities.TableSize}, RT2={Capabilities.GfxcoRt2}, " +
+                $"zensmu-0.4.2={Capabilities.ZensmuDkms}");
             string codenameLabel = _codename switch
             {
                 CODENAME_REMBRANDT => "Rembrandt (Zen 3+ APU)",
@@ -360,14 +364,19 @@ public sealed partial class RyzenSmu : IGpuCurveOptimizer
     }
 
     // Capability only determines UI visibility; firmware still decides whether the request is accepted.
-    public bool IsIGpuSupported => IsAvailable && _codename == CODENAME_STRIX_HALO && IsWritable(RsmuCmdPath);
+    public bool IsIGpuSupported => IsAvailable && _codename == CODENAME_STRIX_HALO &&
+        Capabilities?.GfxcoRt2 == true && IsWritable(DriverPath + "/igpu_margin") && IsWritable(RsmuCmdPath);
 
     internal int? ReadIgpuMargin() => Cli.ControlHost.Client
         ? (int.TryParse(Cli.ControlHost.Call("co-read").Text,out var value) ? value : null)
         : RyzenPower.WithSmuLock(() =>
     {
         lock (_smuLock)
+        {
+            if (_codename == CODENAME_STRIX_HALO && Capabilities?.ZensmuDkms == true)
+                return SmuReadOnlyTransaction.ReadIgpuMargin(SysfsHelper.HostPath("/dev/ryzen_smu"));
             return _igpuCurveOptimizer?.ReadMargin();
+        }
     });
     public bool IsSupported => _igpuCurveOptimizer?.IsSupported == true;
     public int MinimumOffset => _igpuCurveOptimizer?.MinimumOffset ?? -30;

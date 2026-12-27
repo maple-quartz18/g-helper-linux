@@ -11,12 +11,21 @@ namespace GHelper.Linux.Cli;
 
 [JsonSerializable(typeof(RyzenSmu.PowerReport))]
 [JsonSerializable(typeof(CurveOptimizerApplyResult))]
+[JsonSerializable(typeof(ControlHost.PowerStatus))]
+[JsonSerializable(typeof(AsusZ13Spl.Report))]
 internal partial class WireJson : JsonSerializerContext { }
 
 internal static class ControlHost
 {
     private static readonly Z13CpuPolicy Cpu = new();
     private static readonly object Gate = new();
+    private static RyzenSmu.PowerReport? _lastPower;
+    private static AsusZ13Spl.Report? _lastAsusSpl;
+    private static RyzenSmu.Limits? _currentLimits;
+    private static long? _currentLimitsUnixMs;
+    private static long _powerGeneration;
+    internal sealed record PowerStatus(RyzenSmu.PowerReport? Report, AsusZ13Spl.Report? AsusSpl, RyzenSmu.Limits? CurrentLimits,
+        long? CurrentLimitsUnixMs, float? ApuPowerW, string PowerSource);
     internal static bool Server { get; private set; }
     internal static bool Client => !Server && File.Exists(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -39,11 +48,11 @@ internal static class ControlHost
     {
         if (args is ["--daemon"]) return Run();
         if (!Client)
-            return args is ["--control-status"] ? PrintUnavailable() : null;
+            return args is ["--control-status"] or ["--power-status"] or ["--power-refresh"] ? PrintUnavailable() : null;
         bool mode = args is ["--mode", "turbo" or "balanced" or "silent" or "list" or "0" or "1" or "2"];
         if (mode && CommandIpc.IsListening()) return null;
         if (!(mode || FanCli.Matches(args) || IgpuCli.Matches(args) ||
-              args is ["--control-status"] or ["--cpu-policy"] or ["--cpu-policy","sync"] || args is ["--cpu-boost",_])) return null;
+              args is ["--control-status"] or ["--power-status"] or ["--power-refresh"] or ["--cpu-policy"] or ["--cpu-policy","sync"] || args is ["--cpu-boost",_])) return null;
         if (CommandIpc.EncodeCall(args)==null) return 64;
         var r=Call(args);
         if (r.Exit==0 && args is ["--igpu-margin",_] && CommandIpc.IsListening())
@@ -61,6 +70,73 @@ internal static class ControlHost
     private static string Status() =>
         $"daemon_pid={Environment.ProcessId} profile={App.Power!.GetPlatformProfile()} boost={(App.Power.GetCpuBoost()?1:0)} " +
         $"gpu={Z13Clocks.Find()?.ReadState().Mode} rpm_target={ManualFanService.Target} {Cpu.Report}";
+
+    private static string PowerStatusJson() => JsonSerializer.Serialize(new PowerStatus(
+        _lastPower, _lastAsusSpl, _currentLimits, _currentLimitsUnixMs,
+        Gpu.AMD.LinuxAmdGpuMetrics.GetIgpuPowerWatts(), "amdgpu hwmon power1_average"),
+        WireJson.Default.PowerStatus);
+
+    private static void InvalidatePowerObservation()
+    {
+        _powerGeneration++;
+        if (_lastPower is { Samples: < 5, Error: null } report)
+            _lastPower = report with { Error = "Observation cancelled by a profile change" };
+    }
+
+    private static void TrackPower(RyzenSmu.PowerReport report)
+    {
+        long generation = ++_powerGeneration;
+        _lastPower = report;
+        if (report.First is { } first)
+        {
+            _currentLimits = first;
+            _currentLimitsUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        }
+        if (report.Error != null || report.First == null) return;
+        _ = ObservePowerAsync(generation, report);
+    }
+
+    internal static RyzenSmu.PowerReport AddPowerSample(RyzenSmu.PowerReport report, RyzenSmu.Limits value, long elapsed)
+    {
+        static int Hit(float actual, float target) => Math.Abs(actual - target) < .1f ? 1 : 0;
+        return report with { Latest = value, SampleMs = elapsed, Samples = report.Samples + 1,
+            SplHits = report.SplHits + Hit(value.Spl, report.Request.Spl),
+            SpptHits = report.SpptHits + Hit(value.Sppt, report.Request.Sppt),
+            FpptHits = report.FpptHits + Hit(value.Fppt, report.Request.Fppt) };
+    }
+
+    private static async Task ObservePowerAsync(long generation, RyzenSmu.PowerReport report)
+    {
+        try
+        {
+            foreach (int seconds in new[] { 1, 5, 15, 30, 60 })
+            {
+                long wait = report.SentAt + seconds * 1000L - Environment.TickCount64;
+                if (wait > 0) await Task.Delay((int)wait).ConfigureAwait(false);
+                lock (Gate)
+                {
+                    if (generation != _powerGeneration) return;
+                    long elapsed = Environment.TickCount64 - report.SentAt;
+                    if (elapsed > seconds * 1000L + 1500 || RyzenSmu.SampleZ13Limits() is not { } value)
+                    {
+                        _lastPower = report with { Error = "Power observation incomplete" };
+                        return;
+                    }
+                    report = AddPowerSample(report, value, elapsed);
+                    _lastPower = report;
+                    _currentLimits = value;
+                    _currentLimitsUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Helpers.Logger.WriteLine("Power observation failed", ex);
+            lock (Gate)
+                if (generation == _powerGeneration)
+                    _lastPower = report with { Error = "Power observation failed: " + ex.Message };
+        }
+    }
 
     private static void ApplyProfile(int mode)
     {
@@ -97,6 +173,18 @@ internal static class ControlHost
                 case ["--control-status"]:
                     Cpu.Sync(inspect:true);
                     return (0,Status());
+                case ["--power-refresh"]:
+                    if (RyzenSmu.SampleZ13Limits() is not { } limits)
+                        return (1,"PM Table limits unavailable");
+                    _currentLimits = limits;
+                    _currentLimitsUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    return (0,PowerStatusJson());
+                case ["--power-status"]:
+                    return (0,PowerStatusJson());
+                case ["asus-spl",var raw] when int.TryParse(raw, out int watts):
+                    _lastAsusSpl = AsusZ13Spl.Request(watts);
+                    return (_lastAsusSpl.Error == null ? 0 : 1,
+                        JsonSerializer.Serialize(_lastAsusSpl, WireJson.Default.Report));
                 case ["--cpu-policy"]:
                     return (Cpu.Sync(inspect:true)?0:1,Cpu.Report);
                 case ["--cpu-policy","sync"]:
@@ -108,6 +196,7 @@ internal static class ControlHost
                 case ["--mode",var name]:
                     int mode=name switch { "balanced" or "0"=>0,"turbo" or "1"=>1,"silent" or "2"=>2,_=>-1 };
                     if(mode<0) return (64,"Invalid mode");
+                    InvalidatePowerObservation();
                     AppConfig.ReloadControl();
                     ApplyProfile(mode);
                     Modes.SetCurrent(mode);
@@ -118,10 +207,12 @@ internal static class ControlHost
                     App.Power!.SetCpuBoost(on);
                     return (App.Power.GetCpuBoost()==on?0:1,Status());
                 case ["profile",var profile] when profile is "performance" or "balanced" or "low-power" or "quiet":
+                    InvalidatePowerObservation();
                     App.Power!.SetPlatformProfile(profile);
                     Cpu.Sync(reset:true);
                     return (0,Status());
                 case ["thermal",var policy] when policy is "0" or "1" or "2":
+                    InvalidatePowerObservation();
                     App.Wmi!.SetThrottleThermalPolicy(int.Parse(policy));
                     return (0,"OK");
                 case ["co-read"]: return (0,smu.ReadIgpuMargin()?.ToString() ?? "unknown");
@@ -130,8 +221,18 @@ internal static class ControlHost
                 case ["cpu-co",var offset] when int.TryParse(offset,out var cpu):
                     return (smu.SetCoAll(cpu)?0:1,"CPU CO");
                 case ["ppt",var sustained,var fast,var slow]:
-                    var report=smu.ApplyZ13Power(int.Parse(sustained),int.Parse(fast),int.Parse(slow));
-                    return (0,JsonSerializer.Serialize(report,WireJson.Default.PowerReport));
+                    var report=RyzenPower.WithSmuLock(() =>
+                    {
+                        int spl = int.Parse(sustained), fppt = int.Parse(fast), sppt = int.Parse(slow);
+                        if (!RyzenSmu.ValidWatts(spl) || !RyzenSmu.ValidWatts(fppt) || !RyzenSmu.ValidWatts(sppt) || spl > sppt || sppt > fppt)
+                            throw new ArgumentException("Expected SPL <= SPPT <= FPPT");
+                        _lastAsusSpl = AsusZ13Spl.Request(spl);
+                        if (_lastAsusSpl.Error != null)
+                            return new RyzenSmu.PowerReport(new(spl, sppt, fppt), Error: _lastAsusSpl.Error);
+                        return smu.ApplyZ13Power(spl, fppt, sppt);
+                    });
+                    TrackPower(report);
+                    return (report.Error == null ? 0 : 1,JsonSerializer.Serialize(report,WireJson.Default.PowerReport));
                 case ["curve",var index,var payload] when index is "0" or "1" or "2":
                     int fan=int.Parse(index);
                     if (payload=="reset") App.Wmi!.ResetFanCurveToDefaults(fan);
@@ -162,11 +263,12 @@ internal static class ControlHost
         using var signal=PosixSignalRegistration.Create(PosixSignal.SIGTERM,c=>{c.Cancel=true;done.Set();});
         for(int i=0;i<45;i++)
         {
-            if (Z13Clocks.Find()!=null && File.Exists("/sys/kernel/ryzen_smu_drv/igpu_margin") &&
+            if (Z13Clocks.Find()!=null && (File.Exists("/sys/kernel/ryzen_smu_drv/igpu_margin") || File.Exists("/dev/ryzen_smu")) &&
                 File.Exists("/sys/devices/system/cpu/cpufreq/boost")) break;
             Thread.Sleep(1000);
         }
         App.InitControl();
+        IgpuCli.PowerApplied = TrackPower;
         if (!App.Smu!.IsAvailable) return 69;
         int mode=ModeSlot.Read();
         if(mode<0) mode=Modes.GetCurrent();

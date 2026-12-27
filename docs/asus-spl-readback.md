@@ -30,3 +30,25 @@ runtime export and active policy branch still unverified.
 See the [ASUS driver patch](https://lkml.iu.edu/2510.3/06692.html) for the
 cached tunable design. A single observation cannot establish which path
 caused a prior 80 W request to read back below target.
+
+## Dedicated ASUS SPL request
+
+G-Helper `z13.17` submits the Z13 ASUS SPL request through
+`asus-armoury/ppt_pl1_spl/current_value` before the three MP1 requests.
+The existing control daemon serializes the operations under its shared SMU
+lock. Other ASUS PPT writes remain disabled for the Z13. The backend stops the
+MP1 sequence if the ASUS write fails or its cached value differs.
+
+On Z13, a standalone 80 W ASUS request produced a kernel probe entry for
+device `0x1200A3`, value `80`, function result `0` and WMI result `1`.
+The ASUS cache read 80 W. The subsequent PM snapshot reported STAPM limit
+80 W, STAPM value 12.5 W, Fast and Slow limits 80 W, and APU Slow limit
+70 W. ACPI `A032` trace output was unavailable in that capture. The internal
+SMU opcode was therefore not directly observed. The measurement covers one
+snapshot about two seconds after the request.
+
+The `--power-status` JSON includes the last ASUS request and cached value,
+the MP1 report, the timestamped PM snapshot, and AMDGPU hwmon average power.
+`--power-refresh` requests one PM snapshot. The Gamescope frontend displays
+these fields separately. The zensmu DKMS CO read uses a read-only transaction
+with the driver ABI and leaves write capability subject to existing checks.
