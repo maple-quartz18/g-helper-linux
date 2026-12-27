@@ -1,0 +1,15 @@
+[Unit]
+Description=G-Helper Gamescope overlay
+After=gamescope-session.service ghelper-control.service
+PartOf=gamescope-session.target
+Requires=gamescope-session.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/share/ghelper-gamescope-overlay/overlay.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=gamescope-session.target
