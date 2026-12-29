@@ -6,11 +6,12 @@ public sealed partial class RyzenSmu
         string? DriverVersion, uint? TableVersion, ulong? TableSize, bool SnapshotDevice)
     {
         internal bool LegacyHaloTable => TableVersion == 0x64020c && TableSize == 3664;
-        internal bool ZensmuDkms => DriverVersion == "0.4.2";
+        internal bool ZensmuDkms => DriverVersion is "0.4.2" or "0.4.2-pm";
 
-        // RT2 exposes a separate snapshot device and experimental margin attributes.
-        internal bool GfxcoRt2 => LegacyHaloTable && SnapshotDevice &&
-            DriverVersion?.Contains("gfxco4-trace-retry500-rt2", StringComparison.Ordinal) == true;
+        // PM exposes a separate full snapshot device alongside the legacy table.
+        internal bool FullPm => LegacyHaloTable && SnapshotDevice &&
+            (DriverVersion == "0.4.2-pm" ||
+             DriverVersion?.Contains("gfxco4-trace-retry500-rt2", StringComparison.Ordinal) == true);
 
         internal static DriverCapabilities Probe()
         {
