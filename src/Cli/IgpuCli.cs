@@ -9,7 +9,7 @@ internal static class IgpuCli
     internal static Action<RyzenSmu.PowerReport>? PowerApplied;
     internal static void RefreshCo() => MarginChanged?.Invoke();
     internal static bool Matches(IReadOnlyList<string> args) =>
-        args.Count > 0 && (args[0]=="--gfxoff" || args[0]=="--fppt" || args[0].StartsWith("--igpu-", StringComparison.Ordinal));
+        args.Count > 0 && (args[0]=="--gfxoff" || args[0]=="--fppt" || args[0]=="--apu-slow" || args[0]=="--sppt" || args[0].StartsWith("--igpu-", StringComparison.Ordinal));
 
     internal static int Run(IReadOnlyList<string> args)
     {
@@ -57,6 +57,38 @@ internal static class IgpuCli
                 bool match = r.FastStatus==1 && r.First is {} x && Math.Abs(x.Fppt-cmd.Min)<0.1;
                 return new(match ? 0:1,
                     $"requested_fppt_w={cmd.Min} mp1_15={r.FastStatus?.ToString("X2") ?? "unknown"} readback_250ms={r.First} {r.Error}");
+            }
+            if (cmd.Kind == "apu-slow-status")
+            {
+                var limits = RyzenSmu.SampleZ13Limits();
+                return limits?.ApuSlow is float w
+                    ? new(CliExit.Ok,$"apu_slow_limit_w={w:F2} limits={limits}")
+                    : new(CliExit.Unavailable,"APU Slow limit unavailable.");
+            }
+            if (cmd.Kind == "sppt-status")
+            {
+                var limits = RyzenSmu.SampleZ13Limits();
+                return limits is {} value
+                    ? new(CliExit.Ok,$"sppt_limit_w={value.Sppt:F2} limits={value}")
+                    : new(CliExit.Unavailable,"Slow PPT limit unavailable.");
+            }
+            if (cmd.Kind is "sppt" or "sppt-once")
+            {
+                var r = (existing ?? new RyzenSmu()).ApplySppt(cmd.Min);
+                if (cmd.Kind != "sppt-once") PowerApplied?.Invoke(r);
+                bool match = r.Error == null && r.SlowStatus == 1 &&
+                    r.First is {} first && Math.Abs(first.Sppt-cmd.Min)<0.1;
+                return new(match ? 0:1,
+                    $"requested_sppt_w={cmd.Min} mp1_16={r.SlowStatus?.ToString("X2") ?? "unknown"} readback_250ms={r.First} {r.Error}");
+            }
+            if (cmd.Kind is "apu-slow" or "apu-slow-once")
+            {
+                var r = (existing ?? new RyzenSmu()).ApplyApuSlow(cmd.Min);
+                if (cmd.Kind != "apu-slow-once") PowerApplied?.Invoke(r);
+                bool match = r.Error == null && r.ApuSlowStatus == 1 &&
+                    r.First?.ApuSlow is float actual && Math.Abs(actual-cmd.Min)<0.1;
+                return new(match ? 0:1,
+                    $"requested_apu_slow_w={cmd.Min} mp1_23={r.ApuSlowStatus?.ToString("X2") ?? "unknown"} readback_250ms={r.First} {r.Error}");
             }
             if (cmd.Kind == "margin")
             {

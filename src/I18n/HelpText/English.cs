@@ -237,6 +237,8 @@ internal static class English
         ["FansWindow.sliderRyzenFast"] = "Fast power limit (PPT fast) of the AMD CPU for short bursts.",
         ["FansWindow.sliderRyzenSlow"] = "Slow power limit (PPT slow) of the AMD CPU for medium periods.",
         ["FansWindow.sliderRyzenApuSlow"] = "Slow power limit of the APU part of the chip.",
+        ["FansWindow.z13ApplyApuSlow"] = "Include a separate APU Slow request when applying Z13 power limits. Leave unchecked to preserve the firmware's current APU Slow limit.",
+        ["FansWindow.z13ApuSlow"] = "APU Slow limit in watts, sent through MP1 command 0x23 when included. The PM Table limit is reported separately from actual APU power.",
         ["FansWindow.sliderRyzenStapmTime"] = "Time window of the STAPM limit, in seconds. Longer lets boost last longer.",
         ["FansWindow.sliderRyzenSlowTime"] = "Time window of the slow limit, in seconds.",
         ["FansWindow.sliderRyzenTctl"] = "CPU temperature limit (Tctl). The CPU slows down when it reaches it.",

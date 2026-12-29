@@ -52,7 +52,7 @@ internal static class ControlHost
         bool mode = args is ["--mode", "turbo" or "balanced" or "silent" or "list" or "0" or "1" or "2"];
         if (mode && CommandIpc.IsListening()) return null;
         if (!(mode || FanCli.Matches(args) || IgpuCli.Matches(args) ||
-              args is ["--control-status"] or ["--power-status"] or ["--power-refresh"] or ["--cpu-policy"] or ["--cpu-policy","sync"] || args is ["--cpu-boost",_])) return null;
+              args is ["--control-status"] or ["--power-status"] or ["--power-refresh"] or ["--cpu-policy"] or ["--cpu-policy","sync"] || args is ["--cpu-boost",_] or ["--co-persist",_])) return null;
         if (CommandIpc.EncodeCall(args)==null) return 64;
         var r=Call(args);
         if (r.Exit==0 && args is ["--igpu-margin",_] && CommandIpc.IsListening())
@@ -70,6 +70,19 @@ internal static class ControlHost
     private static string Status() =>
         $"daemon_pid={Environment.ProcessId} profile={App.Power!.GetPlatformProfile()} boost={(App.Power.GetCpuBoost()?1:0)} " +
         $"gpu={Z13Clocks.Find()?.ReadState().Mode} rpm_target={ManualFanService.Target} {Cpu.Report}";
+
+    private static void RestorePersistentIgpuCo(string reason)
+    {
+        if (AppConfig.Get("igpu_co_persist_enabled", 0) != 1) return;
+        int offset = AppConfig.Get("igpu_co_persist_offset", 0);
+        if (offset is < -30 or > 0 || App.Smu?.IsIGpuSupported != true)
+        {
+            Logger.WriteLine($"Persistent iGPU CO unavailable at {reason}");
+            return;
+        }
+        var result = App.Smu.Apply(offset);
+        Logger.WriteLine($"Persistent iGPU CO {reason}: request={offset} status={result.Status} readback={result.ReadbackOffset}");
+    }
 
     private static string PowerStatusJson() => JsonSerializer.Serialize(new PowerStatus(
         _lastPower, _lastAsusSpl, _currentLimits, _currentLimitsUnixMs,
@@ -102,7 +115,9 @@ internal static class ControlHost
         return report with { Latest = value, SampleMs = elapsed, Samples = report.Samples + 1,
             SplHits = report.SplHits + Hit(value.Spl, report.Request.Spl),
             SpptHits = report.SpptHits + Hit(value.Sppt, report.Request.Sppt),
-            FpptHits = report.FpptHits + Hit(value.Fppt, report.Request.Fppt) };
+            FpptHits = report.FpptHits + Hit(value.Fppt, report.Request.Fppt),
+            ApuSlowHits = report.ApuSlowHits + (report.ApuSlowStatus == 1 &&
+                value.ApuSlow is float actual && report.Request.ApuSlow is float target ? Hit(actual, target) : 0) };
     }
 
     private static async Task ObservePowerAsync(long generation, RyzenSmu.PowerReport report)
@@ -170,6 +185,20 @@ internal static class ControlHost
             if (FanCli.Matches(a)) return FanCli.Execute(a);
             switch (a)
             {
+                case ["--co-persist", "status"]:
+                    return (0, $"enabled={AppConfig.Get("igpu_co_persist_enabled", 0)} offset={AppConfig.Get("igpu_co_persist_offset", 0)}");
+                case ["--co-persist", "off"]:
+                    AppConfig.Set("igpu_co_persist_enabled", 0);
+                    AppConfig.Flush();
+                    return (0, "Persistent iGPU CO disabled");
+                case ["--co-persist", var raw] when int.TryParse(raw, out int persistent) && persistent is >= -30 and <= 0:
+                    var applied = smu.Apply(persistent);
+                    if (!applied.Accepted)
+                        return (1, JsonSerializer.Serialize(applied, WireJson.Default.CurveOptimizerApplyResult));
+                    AppConfig.Set("igpu_co_persist_offset", persistent);
+                    AppConfig.Set("igpu_co_persist_enabled", 1);
+                    AppConfig.Flush();
+                    return (0, JsonSerializer.Serialize(applied, WireJson.Default.CurveOptimizerApplyResult));
                 case ["--control-status"]:
                     Cpu.Sync(inspect:true);
                     return (0,Status());
@@ -220,16 +249,21 @@ internal static class ControlHost
                     return (0,JsonSerializer.Serialize(smu.Apply(n),WireJson.Default.CurveOptimizerApplyResult));
                 case ["cpu-co",var offset] when int.TryParse(offset,out var cpu):
                     return (smu.SetCoAll(cpu)?0:1,"CPU CO");
-                case ["ppt",var sustained,var fast,var slow]:
+                case ["ppt",var sustained,var fast,var slow, ..] when a.Count <= 5:
                     var report=RyzenPower.WithSmuLock(() =>
                     {
                         int spl = int.Parse(sustained), fppt = int.Parse(fast), sppt = int.Parse(slow);
-                        if (!RyzenSmu.ValidWatts(spl) || !RyzenSmu.ValidWatts(fppt) || !RyzenSmu.ValidWatts(sppt) || spl > sppt || sppt > fppt)
+                        int? apu = a.Count == 5 ? int.Parse(a[4]) : null;
+                        if (!RyzenSmu.ValidWatts(spl) || !RyzenSmu.ValidWatts(fppt) || !RyzenSmu.ValidWatts(sppt) ||
+                            (apu.HasValue && !RyzenSmu.ValidWatts(apu.Value)) || spl > sppt || sppt > fppt)
                             throw new ArgumentException("Expected SPL <= SPPT <= FPPT");
+                        if (!smu.Z13PowerTransportReady)
+                            return new RyzenSmu.PowerReport(new(spl, sppt, fppt, apu),
+                                Error: "Z13 atomic MP1 helper unavailable; update the G-Helper system files.");
                         _lastAsusSpl = AsusZ13Spl.Request(spl);
                         if (_lastAsusSpl.Error != null)
                             return new RyzenSmu.PowerReport(new(spl, sppt, fppt), Error: _lastAsusSpl.Error);
-                        return smu.ApplyZ13Power(spl, fppt, sppt);
+                        return smu.ApplyZ13Power(spl, fppt, sppt, apu);
                     });
                     TrackPower(report);
                     return (report.Error == null ? 0 : 1,JsonSerializer.Serialize(report,WireJson.Default.PowerReport));
@@ -276,6 +310,7 @@ internal static class ControlHost
         ApplyProfile(mode);
         var gpu=Z13Clocks.Find() ?? throw new IOException("Radeon iGPU unavailable");
         if(gpu.ReadState().Mode!="auto") gpu.Apply("auto");
+        RestorePersistentIgpuCo("startup");
         Logger.WriteLine("G-Helper control ready: "+Status());
         CommandIpc.StartServer(_=>{},Handle);
         if (!CommandIpc.IsListening()) return 69;
@@ -285,6 +320,7 @@ internal static class ControlHost
             {
                 if (done.IsSet) return;
                 Cpu.Sync();
+                if (reason == "resume") RestorePersistentIgpuCo(reason);
                 Logger.WriteLine($"CPU policy event={reason} {Cpu.Report}");
             }
         }))

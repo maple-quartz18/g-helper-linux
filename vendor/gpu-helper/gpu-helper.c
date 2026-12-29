@@ -170,6 +170,8 @@
  */
 
 #include "gpu-helper.h"
+#include "z13_igpu_co.c"
+#include "z13_power.c"
 
 /* ---------- shared utilities ---------- */
 
@@ -387,6 +389,10 @@ int main(int argc, char **argv)
             return do_nvml_info();
         if (strcmp(argv[1], "nvml-procs") == 0)
             return do_nvml_procs();
+        if (strcmp(argv[1], "z13-igpu-co") == 0)
+            return do_z13_igpu_co(argc, argv);
+        if (strcmp(argv[1], "z13-power") == 0)
+            return do_z13_power(argc, argv);
         if (strcmp(argv[1], "wmi-dsts") == 0)
             return do_wmi_dsts(argc, argv);
         if (strcmp(argv[1], "wmi-devs") == 0)

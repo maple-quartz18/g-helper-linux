@@ -192,7 +192,8 @@ public sealed partial class RyzenSmu : IGpuCurveOptimizer
             Helpers.Logger.WriteLine("RyzenSmu: validation passed, Curve Optimizer available");
             IsAvailable = true;
             _igpuCurveOptimizer = new RyzenIGpuCurveOptimizer(
-                () => IsIGpuSupported, (cmd, arg) => SendCommandRaw(RsmuCmdPath, cmd, arg));
+                () => IsIGpuSupported, (cmd, arg) => Capabilities?.ZensmuDkms == true
+                    ? Z13IgpuCo.Send(cmd, arg) : SendCommandRaw(RsmuCmdPath, cmd, arg));
         }
         catch (Exception ex)
         {
@@ -365,7 +366,8 @@ public sealed partial class RyzenSmu : IGpuCurveOptimizer
 
     // Capability only determines UI visibility; firmware still decides whether the request is accepted.
     public bool IsIGpuSupported => IsAvailable && _codename == CODENAME_STRIX_HALO &&
-        Capabilities?.GfxcoRt2 == true && IsWritable(DriverPath + "/igpu_margin") && IsWritable(RsmuCmdPath);
+        ((Capabilities?.ZensmuDkms == true && Z13IgpuCo.Available && PowerWritesAvailable) ||
+         (Capabilities?.GfxcoRt2 == true && IsWritable(DriverPath + "/igpu_margin") && IsWritable(RsmuCmdPath)));
 
     internal int? ReadIgpuMargin() => Cli.ControlHost.Client
         ? (int.TryParse(Cli.ControlHost.Call("co-read").Text,out var value) ? value : null)
@@ -373,6 +375,7 @@ public sealed partial class RyzenSmu : IGpuCurveOptimizer
     {
         lock (_smuLock)
         {
+            if (_mailboxFault || RyzenPower.Shared.TimedOut) return null;
             if (_codename == CODENAME_STRIX_HALO && Capabilities?.ZensmuDkms == true)
                 return SmuReadOnlyTransaction.ReadIgpuMargin(SysfsHelper.HostPath("/dev/ryzen_smu"));
             return _igpuCurveOptimizer?.ReadMargin();

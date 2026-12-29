@@ -13,6 +13,38 @@ public partial class FansWindow
     private Smu.PowerReport? _shownReport;
     private bool _rendered;
 
+    private void Z13ApuSlow_ValueChanged(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (z13ApuSlowLabel != null)
+            z13ApuSlowLabel.Text = $"{(int)e.NewValue}W";
+    }
+
+    private async void RefreshZ13ApuSlow()
+    {
+        try
+        {
+            var limits = await Task.Run(() =>
+            {
+                if (!Cli.ControlHost.Client) return Smu.SampleZ13Limits();
+                var reply = Cli.ControlHost.Call("--power-refresh");
+                return reply.Exit == 0
+                    ? System.Text.Json.JsonSerializer.Deserialize(reply.Text, Cli.WireJson.Default.PowerStatus)?.CurrentLimits
+                    : null;
+            });
+            z13ApuSlowCurrent.Text = limits?.ApuSlow is float value
+                ? $"APU Slow PM 0x018: {value:0.##} W" : "APU Slow PM 0x018: —";
+            int draft = Helpers.AppConfig.GetMode("limit_z13_apu_slow");
+            if (z13ApplyApuSlow.IsChecked != true && !Smu.ValidWatts(draft) && limits?.ApuSlow is float current &&
+                current >= Smu.MinPowerWatts && current <= Smu.MaxPowerWatts)
+                z13ApuSlow.Value = Math.Round(current);
+        }
+        catch (Exception ex)
+        {
+            Helpers.Logger.WriteLine("APU Slow read failed", ex);
+            z13ApuSlowCurrent.Text = "APU Slow PM 0x018: —";
+        }
+    }
+
     private void RefreshZ13Report()
     {
         var power = Gpu.AMD.LinuxAmdGpuMetrics.GetIgpuPowerWatts();
@@ -31,7 +63,7 @@ public partial class FansWindow
         {
             static string Format(float? x) => x?.ToString("0.##") ?? "—";
             request.Text = Format(target);
-            response.Text = r == null ? "—" : code switch
+            response.Text = r == null || target == null ? "—" : code switch
             {
                 null => Labels.Get("z13_unsent"),
                 0 => Labels.Get("z13_unknown"),
@@ -46,8 +78,8 @@ public partial class FansWindow
             }
             Show(first, early);
             Show(later, last);
-            hits.Text = r is { Samples: > 0 } ? $"{count}/{r.Samples}" : "—";
-            bool missed = r != null && count < r.Samples;
+            hits.Text = r is { Samples: > 0 } && target != null ? $"{count}/{r.Samples}" : "—";
+            bool missed = r != null && target != null && count < r.Samples;
             hits.Foreground = missed ? WarningInk : NormalInk;
             if (missed)
                 problems.Add(name + (Math.Abs(last.GetValueOrDefault() - target.GetValueOrDefault()) >= .1f
@@ -59,6 +91,8 @@ public partial class FansWindow
             r?.Request.Sppt, r?.SlowStatus, r?.First?.Sppt, r?.Latest?.Sppt, r?.SpptHits ?? 0);
         Column("FPPT", z13Cell13, z13Cell23, z13Cell33, z13Cell43, z13Cell53,
             r?.Request.Fppt, r?.FastStatus, r?.First?.Fppt, r?.Latest?.Fppt, r?.FpptHits ?? 0);
+        Column("APU Slow", z13ApuRequest, z13ApuResponse, z13ApuFirst, z13ApuLatest, z13ApuHits,
+            r?.Request.ApuSlow, r?.ApuSlowStatus, r?.First?.ApuSlow, r?.Latest?.ApuSlow, r?.ApuSlowHits ?? 0);
         bool warning = r?.Error != null || problems.Count > 0;
         z13Banner.Background = Brush.Parse(warning ? "#392F23" : "#273138");
         z13Outcome.Foreground = warning ? WarningInk : NormalInk;

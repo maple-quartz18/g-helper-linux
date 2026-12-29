@@ -6,6 +6,12 @@ internal sealed record IgpuRequest(string Kind,int Min=0,int Max=0)
 Z13 iGPU (one command at a time, works without a desktop)
   --gfxoff status|disable|allow              Read or acquire/release the G-Helper GFXOFF blocker
   --fppt W                                   Z13 Fast PPT only, 1-120 W and at least Slow PPT
+  --apu-slow W                               Z13 APU Slow only, 1-120 W (MP1 0x23)
+  --apu-slow status                          Read PM Table APU Slow limit
+  --sppt W                                   Set only Z13 Slow PPT (MP1 0x16)
+  --sppt status                              Read PM Table Slow PPT limit
+  --sppt W --once                            Set Slow PPT with one immediate readback
+  --apu-slow W --once                        Set APU Slow with one immediate readback
   --igpu-status                              Hardware CO, driver range and live clocks
   --igpu-clock auto|low|high                 Reset OD to auto or choose a DPM preset
   --igpu-clock manual --min MHz --max MHz    Commit HardMin + SoftMax (may impair throttling and cause reboot)
@@ -16,6 +22,12 @@ Z13 iGPU (one command at a time, works without a desktop)
     {
         ["--gfxoff","status" or "disable" or "allow"] => new("gfxoff:"+args[1]),
         ["--fppt",var watts] when int.TryParse(watts,out int w) && w is >=1 and <=120 => new("fppt",w),
+        ["--apu-slow","status"] => new("apu-slow-status"),
+        ["--apu-slow",var watts] when int.TryParse(watts,out int w) && w is >=1 and <=120 => new("apu-slow",w),
+        ["--apu-slow",var watts,"--once"] when int.TryParse(watts,out int w) && w is >=1 and <=120 => new("apu-slow-once",w),
+        ["--sppt","status"] => new("sppt-status"),
+        ["--sppt",var watts] when int.TryParse(watts,out int w) && w is >=1 and <=120 => new("sppt",w),
+        ["--sppt",var watts,"--once"] when int.TryParse(watts,out int w) && w is >=1 and <=120 => new("sppt-once",w),
         ["--igpu-status"] => new("status"),
         ["--igpu-clock","auto" or "low" or "high"] => new(args[1]),
         ["--igpu-clock","manual","--min",var lo,"--max",var hi] => Manual(lo,hi),

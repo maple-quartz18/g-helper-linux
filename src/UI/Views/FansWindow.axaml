@@ -90,6 +90,19 @@
                                                VerticalAlignment="Center" />
                                 </Grid>
 
+                                <StackPanel x:Name="z13ApuSlowPanel" IsVisible="False" Spacing="4">
+                                    <CheckBox x:Name="z13ApplyApuSlow" Content="Include APU Slow (MP1 0x23)" />
+                                    <Grid ColumnDefinitions="100,*,45">
+                                        <TextBlock Text="APU Slow" Classes="label-dim" VerticalAlignment="Center"/>
+                                        <Slider Grid.Column="1" x:Name="z13ApuSlow" Minimum="1" Maximum="120"
+                                                TickFrequency="1" IsSnapToTickEnabled="True" Value="70"
+                                                ValueChanged="Z13ApuSlow_ValueChanged"/>
+                                        <TextBlock Grid.Column="2" x:Name="z13ApuSlowLabel" Text="70W"
+                                                   Classes="value" VerticalAlignment="Center"/>
+                                    </Grid>
+                                    <TextBlock x:Name="z13ApuSlowCurrent" Classes="label-dim" Text="APU Slow PM 0x018: —"/>
+                                </StackPanel>
+
                                 <Grid ColumnDefinitions="100,*" Margin="0,8,0,0">
                                     <TextBlock Grid.Column="0" x:Name="labelCpuBoostLabel" Text="{i18n:Label cpu_boost}"
                                                Classes="label-dim" VerticalAlignment="Center" />
@@ -106,7 +119,13 @@
                                         Content="{i18n:Label apply}" Click="ApplyZ13Power_Click" />
                                 <StackPanel x:Name="z13Results" IsVisible="False" Margin="0,12,0,0" Spacing="6">
                                     <TextBlock Classes="header" Text="{i18n:Label z13_last}" />
-                                    <Grid ColumnDefinitions="110,*,*,*" RowDefinitions="25,30,30,30,30,30">
+                                    <Grid ColumnDefinitions="95,*,*,*,*" RowDefinitions="25,30,30,30,30,30">
+                                        <TextBlock Grid.Row="0" Grid.Column="4" Text="APU Slow" FontSize="12" HorizontalAlignment="Center"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="4" x:Name="z13ApuRequest" Text="—" HorizontalAlignment="Center"/>
+                                        <TextBlock Grid.Row="2" Grid.Column="4" x:Name="z13ApuResponse" Text="—" HorizontalAlignment="Center"/>
+                                        <TextBlock Grid.Row="3" Grid.Column="4" x:Name="z13ApuFirst" Text="—" HorizontalAlignment="Center"/>
+                                        <TextBlock Grid.Row="4" Grid.Column="4" x:Name="z13ApuLatest" Text="—" HorizontalAlignment="Center"/>
+                                        <TextBlock Grid.Row="5" Grid.Column="4" x:Name="z13ApuHits" Text="—" HorizontalAlignment="Center"/>
                                         <TextBlock Grid.Row="0"  Classes="label-dim" FontSize="12" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Row="0" Grid.Column="1" Text="SPL" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Row="0" Grid.Column="2" Text="SPPT" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>

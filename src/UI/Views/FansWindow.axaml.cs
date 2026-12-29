@@ -1277,6 +1277,11 @@ public partial class FansWindow : Window
             try
             {
                 gridPL1.IsVisible = gridPL2.IsVisible = gridFppt.IsVisible = true;
+                z13ApuSlowPanel.IsVisible = true;
+                int apuDraft = Helpers.AppConfig.GetMode("limit_z13_apu_slow");
+                if (Platform.Linux.RyzenSmu.ValidWatts(apuDraft))
+                    z13ApuSlow.Value = apuDraft;
+                RefreshZ13ApuSlow();
                 buttonZ13Power.IsVisible = labelZ13Power.IsVisible = true;
                 checkApplyPower.IsVisible = labelPowerLimitsUnsupported.IsVisible = false;
                 labelZ13Power.Text = Labels.Get("z13_power_manual");
@@ -1511,13 +1516,14 @@ public partial class FansWindow : Window
             return;
         int mode = Mode.Modes.GetCurrent();
         int sustained = (int)sliderPL1.Value, fast = (int)sliderFppt.Value, slow = (int)sliderPL2.Value;
+        int? apuSlow = z13ApplyApuSlow.IsChecked == true ? (int)z13ApuSlow.Value : null;
         _sensorTimer.Stop();
         buttonZ13Power.IsEnabled = buttonCpuReset.IsEnabled = false;
         gridPL1.IsEnabled = gridPL2.IsEnabled = gridFppt.IsEnabled = false;
         try
         {
             labelZ13Power.Text = Labels.Get("z13_sending");
-            await Task.Run(() => controller.ApplyZ13Power(mode, sustained, fast, slow));
+            await Task.Run(() => controller.ApplyZ13Power(mode, sustained, fast, slow, apuSlow));
             labelZ13Power.Text = Labels.Get("z13_power_manual");
             RefreshZ13Report();
         }

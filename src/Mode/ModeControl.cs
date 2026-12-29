@@ -100,13 +100,13 @@ public class ModeControl
     private volatile Z13Smu.PowerReport? _powerReport;
     internal Z13Smu.PowerReport? LastPowerReport => _powerReport;
 
-    internal void ApplyZ13Power(int mode, int sustained, int fast, int slow)
+    internal void ApplyZ13Power(int mode, int sustained, int fast, int slow, int? apuSlow = null)
     {
         lock (_setLock)
         {
             if (mode != Modes.GetCurrent())
                 return;
-            var request = new Z13Smu.Limits(sustained, slow, fast);
+            var request = new Z13Smu.Limits(sustained, slow, fast, apuSlow);
             if (!Platform.Linux.RyzenPower.ManualZ13 || App.Smu == null ||
                 !_modeTask.IsCompletedSuccessfully || Environment.TickCount64 - _lastModeChange < 2000)
             {
@@ -114,7 +114,7 @@ public class ModeControl
                 return;
             }
             _powerReport = null;
-            var report = App.Smu.ApplyZ13Power(sustained, fast, slow);
+            var report = App.Smu.ApplyZ13Power(sustained, fast, slow, apuSlow);
             _powerReport = report;
             if (report.Error == null && report.First != null)
                 _ = ObservePowerAsync(mode, report);
@@ -151,14 +151,18 @@ public class ModeControl
                     report = report with { Latest = value, SampleMs = Environment.TickCount64 - report.SentAt,
                         Samples = report.Samples + 1, SplHits = report.SplHits + Hit(value.Spl, report.Request.Spl),
                         SpptHits = report.SpptHits + Hit(value.Sppt, report.Request.Sppt),
-                        FpptHits = report.FpptHits + Hit(value.Fppt, report.Request.Fppt) };
+                        FpptHits = report.FpptHits + Hit(value.Fppt, report.Request.Fppt),
+                        ApuSlowHits = report.ApuSlowHits + (value.ApuSlow is float a && report.Request.ApuSlow is float t ? Hit(a, t) : 0) };
                     _powerReport = report;
                     Helpers.Logger.WriteLine($"Z13 PM +{report.SampleMs}ms: {value}, requested={report.Request}");
-                    if (report.Samples == 5 && report.SplHits == 5 && report.SpptHits == 5 && report.FpptHits == 5)
+                    if (report.Samples == 5 && report.SplHits == 5 && report.SpptHits == 5 && report.FpptHits == 5 &&
+                        (report.Request.ApuSlow == null || report.ApuSlowHits == 5))
                     {
                         Helpers.AppConfig.SetMode("limit_slow", (int)report.Request.Spl);
                         Helpers.AppConfig.SetMode("limit_fast", (int)report.Request.Sppt);
                         Helpers.AppConfig.SetMode("limit_fppt", (int)report.Request.Fppt);
+                        if (report.Request.ApuSlow is float apu)
+                            Helpers.AppConfig.SetMode("limit_z13_apu_slow", (int)apu);
                     }
                 }
             }
@@ -195,11 +199,14 @@ public class ModeControl
                     report = current;
                     _powerReport = current;
                     if (current.Error != null) return;
-                    if (current.Samples == 5 && current.SplHits == 5 && current.SpptHits == 5 && current.FpptHits == 5)
+                    if (current.Samples == 5 && current.SplHits == 5 && current.SpptHits == 5 && current.FpptHits == 5 &&
+                        (current.Request.ApuSlow == null || current.ApuSlowHits == 5))
                     {
                         Helpers.AppConfig.SetMode("limit_slow", (int)current.Request.Spl);
                         Helpers.AppConfig.SetMode("limit_fast", (int)current.Request.Sppt);
                         Helpers.AppConfig.SetMode("limit_fppt", (int)current.Request.Fppt);
+                        if (current.Request.ApuSlow is float apu)
+                            Helpers.AppConfig.SetMode("limit_z13_apu_slow", (int)apu);
                     }
                 }
             }
@@ -922,7 +929,7 @@ public class ModeControl
     {
         int cpuUV = Helpers.AppConfig.GetMode("cpu_uv", 0);
         SetUV(cpuUV);
-        // Experimental iGPU CO is never replayed by profile or startup automation.
+        // Explicitly persisted iGPU CO is restored by the control service at startup and resume.
     }
 
     /// <summary>Reset CPU undervolt to 0 (stock voltage). Without force, only what the app applied.</summary>

@@ -91,6 +91,30 @@ public static class Program
                     "--igpu-status --igpu-margin -10", "--igpu-clock high --force" })
                     Harness.Assert(Cli.IgpuRequest.Parse(line.Split(' ')) == null,line);
             });
+            Harness.Scenario("Z13 APU Slow PM table and CLI", _ =>
+            {
+                var table = new byte[Platform.Linux.Z13PowerTable.Size];
+                void Write(int offset, float value) => BitConverter.GetBytes(value).CopyTo(table, offset);
+                Write(0x000, 80); Write(0x008, 86); Write(0x010, 70); Write(0x018, 69);
+                Write(0x01c, 123);
+                var h = Platform.Linux.Z13PowerTable.Decode(table);
+                Harness.Assert(h.Spl == 80 && h.Fppt == 86 && h.Sppt == 70 && h.ApuSlow == 69, "PM limit offsets");
+                Write(0x018, float.NaN);
+                Harness.Assert(Platform.Linux.Z13PowerTable.Decode(table).ApuSlow == null, "Invalid APU limit");
+                Harness.Assert(Cli.IgpuRequest.Parse(["--apu-slow", "status"])?.Kind == "apu-slow-status", "APU status");
+                Harness.Assert(Cli.IgpuRequest.Parse(["--apu-slow", "80"])?.Min == 80, "APU request");
+                Harness.Assert(Cli.IgpuRequest.Parse(["--apu-slow", "0"]) == null &&
+                    Cli.IgpuRequest.Parse(["--apu-slow", "121"]) == null, "APU bounds");
+                Harness.Assert(Cli.IgpuRequest.Parse(["--sppt", "status"])?.Kind == "sppt-status" &&
+                    Cli.IgpuRequest.Parse(["--sppt", "80"])?.Kind == "sppt" &&
+                    Cli.IgpuRequest.Parse(["--sppt", "121"]) == null, "Slow PPT CLI");
+                Harness.Assert(Cli.IgpuRequest.Parse(["--sppt", "80", "--once"])?.Kind == "sppt-once" &&
+                    Cli.IgpuRequest.Parse(["--apu-slow", "80", "--once"])?.Kind == "apu-slow-once", "One-shot CLI");
+                var slow = Platform.Linux.Z13PowerCommands.Plan(Platform.Linux.Z13PowerCommands.Operation.Slow, 0, 80, 0, null);
+                var apu = Platform.Linux.Z13PowerCommands.Plan(Platform.Linux.Z13PowerCommands.Operation.ApuSlow, 0, 80, 0, null);
+                Harness.Assert(slow.Length == 1 && slow[0].Opcode == 0x16 && slow[0].Watts == 80 &&
+                    apu.Length == 1 && apu[0].Opcode == 0x23 && apu[0].Watts == 80, "Isolated power commands");
+            });
             HotkeyMapTests.RunAll();
             Cs35l56SoftVolumeTests.RunAll();
             HeadsetModelTests.RunAll();
